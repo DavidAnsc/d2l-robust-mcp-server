@@ -109,7 +109,8 @@ Expect `{"state":"unknown"}` (or `"expired"`) until the next step logs the Pi in
 > **`serve` or `funnel`?** `tailscale serve` is private to your devices. `tailscale funnel`
 > puts the server on the public internet. You only need Funnel (or Cloudflare Tunnel) for
 > clients that connect from **Anthropic's servers** rather than from your laptop: custom
-> connectors added at claude.ai, or used from the Claude phone app. Everything in step 5
+> connectors added at claude.ai, the Claude phone app, and Claude Code cloud sessions
+> ([step 7](#7-use-it-from-claude-code-cloud-sessions)). Everything in step 5
 > connects from the Mac itself, so `serve` is enough and safer.
 >
 > For a claude.ai connector, use Funnel and turn on OAuth sign-in: set `D2L_OAUTH=true` and
@@ -191,7 +192,93 @@ Without the Mac at hand, the older route still works: `d2l-mcp-auth --export fil
 machine with a browser, copy the file to the Pi, `d2l-mcp-auth --import file` there, delete
 both copies.
 
+## 7. Use it from Claude Code cloud sessions
+
+Claude Code cloud sessions (claude.ai/code, or the Claude app) run in containers on Anthropic's
+servers, not on your tailnet, so they need a public address. Tailscale Funnel gives the Pi one
+under the same name it already has. The token check stays exactly as it is.
+
+```
+Cloud session container                Tailscale edge                Raspberry Pi
+┌───────────────────────┐              ┌──────────────┐              ┌─────────────────────┐
+│ Claude Code           │              │              │              │ d2l-mcp --http      │
+│   │ no token          │              │              │              │ (127.0.0.1:3000)    │
+│   ▼                   │   HTTPS +    │  public      │  tailnet     │                     │
+│ environment proxy ────┼─────────────►│  *.ts.net  ──┼─────────────►│ checks the token    │
+│ adds Authorization:   │   token      │  (Funnel)    │              │                     │
+│ Bearer <token>        │              │              │              │                     │
+└───────────────────────┘              └──────────────┘              └─────────────────────┘
+```
+
+### 7a. Make the address public (on the Pi)
+
+```bash
+sudo tailscale funnel --bg 3000
+tailscale funnel status
+```
+
+The first time, the command prints a link to turn on Funnel for your tailnet; open it, approve,
+and run the command again. Funnel takes over the `serve` setting for port 443, so the address
+stays `https://raspberrypi.tail1234.ts.net` and your Mac keeps working unchanged.
+
+Check from any machine that is **not** on your tailnet (a phone on mobile data works):
+
+```bash
+curl https://raspberrypi.tail1234.ts.net/health
+```
+
+To make it private again: `sudo tailscale funnel --https=443 off`, then
+`sudo tailscale serve --bg 3000`.
+
+### 7b. Give cloud sessions the token (in the cloud environment's settings)
+
+Don't put the token in the repository or in an environment variable. Save it as a
+**network secret** instead: the environment's proxy then adds the header to every HTTPS
+request to the Pi, and the token never appears inside the session.
+
+In claude.ai/code, open the cloud environment menu in the session's title bar, then **Edit**:
+
+1. **Network access**: under Allowed domains, add `raspberrypi.tail1234.ts.net` (yours).
+   Leave "Allow package managers" ticked.
+2. **Network secrets**: add one for host `raspberrypi.tail1234.ts.net`, header
+   `Authorization`, value `Bearer <the token from /etc/d2l-mcp.env>`.
+
+Do this on the environment your sessions use. The **Default** environment covers sessions on
+every repository. Any session on that environment, and anyone the environment is shared with,
+can then use the Pi.
+
+### 7c. Tell Claude Code about the server
+
+Cloud sessions read MCP servers from the repository's `.mcp.json`. Add this file to each
+repository where you want the D2L tools (it has no secret in it, so it's safe to commit):
+
+```json
+{
+  "mcpServers": {
+    "d2l": {
+      "type": "http",
+      "url": "https://raspberrypi.tail1234.ts.net/mcp"
+    }
+  }
+}
+```
+
+Check from a cloud session that the proxy adds the token. A `401` means the network secret is
+missing or on another host:
+
+```bash
+curl -s "https://raspberrypi.tail1234.ts.net/health?check=true"
+```
+
+Not yet tested end to end: whether Claude Code's MCP client sends its requests through the
+environment proxy (so the header gets added). If the tools don't appear but the `curl` check
+works, please report it.
+
 ## Security notes
+
+- With Funnel on, anyone on the internet can reach the server. The token is then the only
+  thing in the way, so keep it at full length (`openssl rand -hex 32`). `/health` answers
+  without a token, but it only says whether the login is valid.
 
 - The token is the only key to your Brightspace data and to replacing the Pi's login. Keep it
   long (`openssl rand -hex 32`) and out of shared files. To rotate it, change it in
