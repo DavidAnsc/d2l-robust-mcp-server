@@ -15,6 +15,7 @@ import { browserLaunchOptions, d2lBaseUrl, isHeadlessOnly, loginCredentials, ses
 import { isLoginPage, tryAutoLogin } from './login-page.js';
 import { markSessionExpired, markSessionValid, SessionExpiredError } from './session.js';
 import { restoreCookies, saveCookies, writeSavedCookies } from './saved-cookies.js';
+import { clearStaleLock, isProfileInUseError, profileInUseMessage } from './profile-lock.js';
 
 const TOKEN_TTL_MS = 60 * 60 * 1000; // Brightspace tokens last about an hour
 const TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000;
@@ -41,11 +42,35 @@ export function withProfile<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/** Waits between attempts while another process has the profile open (about 30 s in all). */
+const PROFILE_BUSY_RETRY_MS = [500, 1000, 2000, 3000, 5000, 8000, 10_000];
+
 /**
- * Open a browser on a saved profile. If no browser is installed (the Chromium download was
- * skipped or failed during `npm ci`), say how to fix it instead of Playwright's long message.
+ * Open a browser on a saved profile. If another process has the profile open, wait for it
+ * (clearing the lock straight away if the browser that made it is gone). If no browser is
+ * installed (the Chromium download was skipped or failed during `npm ci`), say how to fix it
+ * instead of Playwright's long message.
  */
 export async function launchProfile(
+  profile: string,
+  options: { headless: boolean; viewport?: { width: number; height: number } },
+  retryDelaysMs: readonly number[] = PROFILE_BUSY_RETRY_MS
+): Promise<BrowserContext> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await launchProfileOnce(profile, options);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!isProfileInUseError(message)) throw error;
+      if (clearStaleLock(profile)) continue; // left by a browser that crashed or was killed
+      if (attempt >= retryDelaysMs.length) throw new Error(profileInUseMessage(profile));
+      if (attempt === 0) console.error('Saved browser profile is in use by another process; waiting for it...');
+      await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
+    }
+  }
+}
+
+async function launchProfileOnce(
   profile: string,
   options: { headless: boolean; viewport?: { width: number; height: number } }
 ): Promise<BrowserContext> {
