@@ -42,8 +42,8 @@ export function withProfile<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Open a browser on a saved profile. If no browser is installed (the Chromium download was
- * skipped or failed during `npm ci`), say how to fix it instead of Playwright's long message.
+ * Open a browser on a saved profile. If no browser is installed (none was found and the
+ * download was skipped or failed during `npm ci`), say how to fix it instead of Playwright's long message.
  */
 export async function launchProfile(
   profile: string,
@@ -58,9 +58,9 @@ export async function launchProfile(
       throw new Error(
         custom
           ? `No browser at ${custom}. Set D2L_BROWSER_PATH to a Chrome or Chromium that exists.`
-          : 'No browser installed for logging in to Brightspace. Run `npx playwright install chromium` ' +
-            'in the d2l-robust-mcp-server folder, or set D2L_BROWSER_PATH to a Chrome you already have ' +
-            '(on a Mac: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome").'
+          : 'No browser found for logging in to Brightspace. Install Google Chrome (on Linux, or ' +
+            '`sudo apt-get install -y chromium`), or run `npm run install-browser` in the ' +
+            'd2l-robust-mcp-server folder to download one, or set D2L_BROWSER_PATH to a Chrome or Chromium you have.'
       );
     }
     throw error;

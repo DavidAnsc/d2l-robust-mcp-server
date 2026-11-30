@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'fs';
 import { homedir } from 'os';
-import { join } from 'path';
+import { join, win32 } from 'path';
 
 /**
  * All environment-driven settings in one place.
@@ -179,25 +179,89 @@ export function notifyUrl(): string | undefined {
   return process.env.D2L_NOTIFY_URL || undefined;
 }
 
-/** Where Google Chrome is installed by default, per platform. Used when it exists. */
-export const SYSTEM_CHROME: Partial<Record<NodeJS.Platform, string>> = {
-  darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-};
+/**
+ * Installed browsers this tool can use, most preferred first.
+ * Keep in step with browserCandidates in scripts/browser.mjs (a test checks they agree).
+ */
+export function browserCandidates(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env
+): string[] {
+  if (platform === 'darwin') {
+    return [
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+      '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    ];
+  }
+  if (platform === 'win32') {
+    const roots = [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter((r): r is string => !!r);
+    const under = (...parts: string[]) => roots.map((root) => win32.join(root, ...parts));
+    return [
+      ...under('Google', 'Chrome', 'Application', 'chrome.exe'),
+      // Edge comes with every Windows 10 and 11.
+      ...under('Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    ];
+  }
+  if (platform === 'linux') {
+    return [
+      '/usr/bin/google-chrome-stable',
+      '/usr/bin/google-chrome',
+      '/usr/bin/microsoft-edge-stable',
+      '/usr/bin/microsoft-edge',
+      '/usr/bin/chromium',
+      '/usr/bin/chromium-browser',
+    ];
+  }
+  return [];
+}
+
+/**
+ * Snap packages (Ubuntu's chromium) cannot open the hidden ~/.d2l-session folder, so skip them.
+ * /usr/bin/chromium-browser on Ubuntu is a small script that starts the snap.
+ */
+function isSnap(path: string): boolean {
+  if (path.startsWith('/snap/')) return true;
+  try {
+    const head = readFileSync(path).subarray(0, 4096).toString('latin1');
+    return head.startsWith('#!') && head.includes('/snap/');
+  } catch {
+    return false;
+  }
+}
+
+/** Where `npm run install-browser` puts a downloaded Chrome (D2L_BROWSER_DIR, default ~/.d2l-mcp-browser). */
+export function browserDownloadDir(): string {
+  return process.env.D2L_BROWSER_DIR || join(homedir(), '.d2l-mcp-browser');
+}
+
+/** The Chrome that scripts/browser.mjs downloaded, if it is still there. */
+function downloadedBrowser(exists: (path: string) => boolean): string | undefined {
+  try {
+    const file = join(browserDownloadDir(), 'browser.json');
+    const { executablePath } = JSON.parse(readFileSync(file, 'utf8')) as { executablePath?: string };
+    return executablePath && exists(executablePath) ? executablePath : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Which browser binary to launch, or undefined for the Chromium Playwright downloaded:
  *  1. D2L_BROWSER_PATH, if set (D2L_BROWSER_PATH=playwright forces Playwright's own);
- *  2. else Google Chrome at its default location, if it is installed there (macOS);
- *  3. else Playwright's Chromium.
+ *  2. else an installed Chrome, Edge or Chromium (browserCandidates);
+ *  3. else the Chrome `npm run install-browser` downloaded;
+ *  4. else Playwright's Chromium, if one was installed with `npx playwright install chromium`.
  */
 export function browserPath(
   platform: NodeJS.Platform = process.platform,
-  exists: (path: string) => boolean = existsSync
+  exists: (path: string) => boolean = existsSync,
+  snap: (path: string) => boolean = isSnap
 ): string | undefined {
   const configured = process.env.D2L_BROWSER_PATH;
   if (configured) return configured.toLowerCase() === 'playwright' ? undefined : configured;
-  const chrome = SYSTEM_CHROME[platform];
-  return chrome && exists(chrome) ? chrome : undefined;
+  const installed = browserCandidates(platform).find((p) => exists(p) && !(platform === 'linux' && snap(p)));
+  return installed ?? downloadedBrowser(exists);
 }
 
 /** Options for launching the browser (see browserPath). */

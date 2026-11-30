@@ -1,59 +1,64 @@
 #!/usr/bin/env node
 /**
- * postinstall: download Playwright's Chromium, but never let that block the install.
+ * postinstall (and `npm run install-browser`): make sure there is a browser for logging in
+ * to Brightspace, but never let that block the install.
  *
- * - Skipped when D2L_BROWSER_PATH is set, when Google Chrome is at its default macOS
- *   location (the server uses it; see browserPath in src/config.ts), or when
- *   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD is set. `playwright install` itself ignores the
- *   latter, which is why this script exists instead of calling it directly.
- * - A failed download only prints a warning, so `npm ci` still goes on to build.
+ * 1. D2L_BROWSER_PATH set: use it, download nothing.
+ * 2. Chrome, Edge or Chromium already installed (see browserCandidates in browser.mjs):
+ *    use it, download nothing. Every Windows 10/11 has Edge.
+ * 3. Else download Chrome for Testing with curl into ~/.d2l-mcp-browser (see browser.mjs).
+ *
+ * Playwright's own `playwright install chromium` is no longer used: it can hang at "100%"
+ * for hours. D2L_BROWSER_PATH=playwright still runs it, for anyone who wants it.
+ * PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD (or D2L_SKIP_BROWSER_DOWNLOAD) skips step 3.
  */
 import { spawnSync } from 'child_process';
-import { existsSync } from 'fs';
 import { createRequire } from 'module';
 import { dirname, join } from 'path';
+import { downloadChrome, findBrowser } from './browser.mjs';
 
 const truthy = (v) => !!v && !['0', 'false', ''].includes(v.toLowerCase());
 
-// Keep in step with SYSTEM_CHROME in src/config.ts (this runs before the build).
-const SYSTEM_CHROME = { darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' };
-
 const configured = process.env.D2L_BROWSER_PATH;
-if (configured && configured.toLowerCase() !== 'playwright') {
-  console.log(`d2l-mcp: using D2L_BROWSER_PATH=${configured}; not downloading Chromium.`);
-  process.exit(0);
-}
-const chrome = SYSTEM_CHROME[process.platform];
-if (!configured && chrome && existsSync(chrome)) {
-  console.log(`d2l-mcp: found Google Chrome at ${chrome}; using it, not downloading Chromium.`);
-  console.log("d2l-mcp: to use Playwright's Chromium instead, set D2L_BROWSER_PATH=playwright when installing and running.");
-  process.exit(0);
-}
-if (truthy(process.env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD)) {
-  console.log('d2l-mcp: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD is set; not downloading Chromium.');
-  console.log('d2l-mcp: later, run `npx playwright install chromium`, or set D2L_BROWSER_PATH to a Chrome you have.');
-  process.exit(0);
-}
-
-let cli;
-try {
-  const require = createRequire(import.meta.url);
-  cli = join(dirname(require.resolve('playwright/package.json')), 'cli.js');
-} catch {
-  console.warn('d2l-mcp: playwright is not installed yet; skipping the Chromium download.');
-  process.exit(0);
-}
-
-console.log('d2l-mcp: downloading Chromium for logging in to Brightspace (about 250 MB, two parts).');
-console.log('d2l-mcp: after each "100%" it unpacks with no progress shown; that can take a few minutes.');
-
-const result = spawnSync(process.execPath, [cli, 'install', 'chromium'], { stdio: 'inherit' });
-
-if (result.status !== 0) {
-  console.warn('');
-  console.warn('d2l-mcp: WARNING: the Chromium download failed. Everything else is installed.');
-  console.warn('d2l-mcp: fix it with one of:');
-  console.warn('d2l-mcp:   npx playwright install chromium            (try the download again)');
-  console.warn('d2l-mcp:   export D2L_BROWSER_PATH=<path to Chrome>   (use a browser you already have)');
+if (configured && configured.toLowerCase() === 'playwright') {
+  playwrightInstall();
+} else if (configured) {
+  console.log(`d2l-mcp: using D2L_BROWSER_PATH=${configured}; not downloading a browser.`);
+} else {
+  const found = findBrowser();
+  if (found) {
+    console.log(`d2l-mcp: found ${found}; using it for logging in, not downloading a browser.`);
+  } else if (truthy(process.env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD) || truthy(process.env.D2L_SKIP_BROWSER_DOWNLOAD)) {
+    console.log('d2l-mcp: browser download skipped. Later, run `npm run install-browser`,');
+    console.log('d2l-mcp: install Chrome, or set D2L_BROWSER_PATH to a Chrome or Chromium you have.');
+  } else {
+    console.log('d2l-mcp: no Chrome, Edge or Chromium found; downloading one for logging in to Brightspace.');
+    if (!downloadChrome()) {
+      console.warn('');
+      console.warn('d2l-mcp: WARNING: no browser could be set up. Everything else is installed.');
+      console.warn('d2l-mcp: fix it with one of:');
+      console.warn('d2l-mcp:   install Google Chrome (or on Linux: sudo apt-get install -y chromium)');
+      console.warn('d2l-mcp:   npm run install-browser                    (try the download again)');
+      console.warn('d2l-mcp:   export D2L_BROWSER_PATH=<path to Chrome>   (use a browser you already have)');
+    }
+  }
 }
 process.exit(0);
+
+/** The old route, only on request: Playwright's own Chromium. */
+function playwrightInstall() {
+  let cli;
+  try {
+    const require = createRequire(import.meta.url);
+    cli = join(dirname(require.resolve('playwright/package.json')), 'cli.js');
+  } catch {
+    console.warn('d2l-mcp: playwright is not installed yet; skipping the Chromium download.');
+    return;
+  }
+  console.log("d2l-mcp: D2L_BROWSER_PATH=playwright, so downloading Playwright's Chromium.");
+  const result = spawnSync(process.execPath, [cli, 'install', 'chromium'], { stdio: 'inherit' });
+  if (result.status !== 0) {
+    console.warn("d2l-mcp: WARNING: Playwright's Chromium download failed. Unset D2L_BROWSER_PATH and");
+    console.warn('d2l-mcp: run `npm run install-browser` to use or download Chrome instead.');
+  }
+}

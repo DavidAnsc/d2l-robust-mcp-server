@@ -51,16 +51,19 @@ Requires Node.js 20 or newer.
 ```bash
 git clone https://github.com/DavidAnsc/d2l-robust-mcp-server.git
 cd d2l-robust-mcp-server
-npm ci          # installs, builds, and downloads Chromium
+npm ci          # installs, builds, and finds (or downloads) a browser
 npm link        # puts d2l-mcp and d2l-mcp-auth on your PATH
 ```
 
-On a Mac with Google Chrome in `/Applications`, the server uses that Chrome and `npm ci`
-downloads no browser. Everywhere else, `npm ci` downloads Playwright's Chromium (about
-250 MB in two parts). After each part reaches 100% it unpacks with no progress shown, which
-can take a few minutes. If the download fails, the rest of the install still finishes and
-prints how to fix it. To use another browser, set `D2L_BROWSER_PATH` (see
-[Configuration](#configuration)) both when installing and when running.
+Logging in needs a Chrome-family browser. The server uses one you already have, in this order:
+Google Chrome, Microsoft Edge (which every Windows 10 and 11 has), then Chromium
+(`/usr/bin/chromium` on Linux; Ubuntu's snap Chromium is skipped because it cannot open the
+hidden `~/.d2l-session` folder). Only if none is installed does `npm ci` download Google's
+Chrome for Testing (about 150 MB) into `~/.d2l-mcp-browser`, using `curl` with a progress bar
+and `unzip`, so it cannot sit at "100%" the way Playwright's own installer could. If the
+download fails, the rest of the install still finishes and prints how to fix it; run
+`npm run install-browser` to try again. To use a particular browser, set `D2L_BROWSER_PATH`
+(see [Configuration](#configuration)).
 
 ## Quick start (Claude Desktop)
 
@@ -326,7 +329,9 @@ closes. So the login also keeps a copy of its cookies in `~/.d2l-session/d2l-mcp
 | `D2L_HTTP_ALLOW_SESSION_PUSH` | `true` | Accept `d2l-mcp-auth --push` at `POST /session` |
 | `D2L_NOTIFY_URL` | none | POST a message here when the login expires (e.g. `https://ntfy.sh/<topic>`) |
 | `D2L_MAX_FILE_MB` | `50` | Largest file `read_file` will fetch |
-| `D2L_BROWSER_PATH` | Google Chrome in `/Applications` on macOS if installed, else Playwright's Chromium | Another Chrome or Chromium to use, e.g. `/usr/bin/chromium`; `playwright` forces Playwright's Chromium |
+| `D2L_BROWSER_PATH` | Installed Chrome, else Edge, else Chromium, else the downloaded Chrome | Another Chrome or Chromium to use, e.g. `/usr/bin/chromium`; `playwright` forces Playwright's Chromium (and `npm ci` then downloads it the old way) |
+| `D2L_BROWSER_DIR` | `~/.d2l-mcp-browser` | Where `npm run install-browser` puts a downloaded Chrome |
+| `D2L_BROWSER_MIRROR` | Google's Chrome for Testing storage | Another server with the same layout to download Chrome from |
 | `D2L_PUSH_URL` | none | Default server for `d2l-mcp-auth --push` |
 | `D2L_ACTIVE_COURSES` | none | Comma-separated `orgUnitId`s that count as active, overriding the date rules |
 | `D2L_CACHE` | on | `off` turns off the [text cache](#text-cache) |

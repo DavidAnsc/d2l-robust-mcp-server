@@ -1,5 +1,9 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import {
+  browserCandidates,
   browserPath,
   d2lBaseUrl,
   d2lHost,
@@ -132,21 +136,57 @@ describe('browserPath', () => {
   const MAC_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   const yes = () => true;
   const no = () => false;
+  const notSnap = () => false;
+  let saved: NodeJS.ProcessEnv;
+  beforeEach(() => {
+    saved = { ...process.env };
+    delete process.env.D2L_BROWSER_PATH;
+    process.env.D2L_BROWSER_DIR = '/nonexistent-d2l-browser-dir';
+  });
+  afterEach(() => {
+    process.env = saved;
+  });
 
   it('uses Google Chrome on macOS when it is installed', () => {
-    delete process.env.D2L_BROWSER_PATH;
     expect(browserPath('darwin', yes)).toBe(MAC_CHROME);
   });
 
-  it("falls back to Playwright's Chromium when Chrome is not there", () => {
-    delete process.env.D2L_BROWSER_PATH;
+  it('falls back to Playwright\'s Chromium when nothing is installed', () => {
     expect(browserPath('darwin', no)).toBeUndefined();
+    expect(browserPath('linux', no)).toBeUndefined();
+    expect(browserPath('win32', no)).toBeUndefined();
   });
 
-  it('has no default on other platforms', () => {
-    delete process.env.D2L_BROWSER_PATH;
-    expect(browserPath('linux', yes)).toBeUndefined();
-    expect(browserPath('win32', yes)).toBeUndefined();
+  it('finds Chrome, then Chromium, on Linux', () => {
+    expect(browserPath('linux', yes, notSnap)).toBe('/usr/bin/google-chrome-stable');
+    expect(browserPath('linux', (p) => p === '/usr/bin/chromium', notSnap)).toBe('/usr/bin/chromium');
+  });
+
+  it('skips the Ubuntu snap Chromium, which cannot open the hidden profile folder', () => {
+    const onlyChromiumBrowser = (p: string) => p === '/usr/bin/chromium-browser';
+    expect(browserPath('linux', onlyChromiumBrowser, () => true)).toBeUndefined();
+    expect(browserPath('linux', onlyChromiumBrowser, notSnap)).toBe('/usr/bin/chromium-browser');
+  });
+
+  it('finds Chrome, else Edge, on Windows', () => {
+    process.env.PROGRAMFILES = 'C:\\Program Files';
+    process.env['PROGRAMFILES(X86)'] = 'C:\\Program Files (x86)';
+    process.env.LOCALAPPDATA = 'C:\\Users\\me\\AppData\\Local';
+    expect(browserPath('win32', yes)).toBe('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe');
+    const edge = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+    expect(browserPath('win32', (p) => p === edge)).toBe(edge);
+  });
+
+  it('uses a downloaded Chrome when nothing is installed', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'd2l-browser-'));
+    try {
+      process.env.D2L_BROWSER_DIR = dir;
+      writeFileSync(join(dir, 'browser.json'), JSON.stringify({ executablePath: '/dl/chrome' }));
+      expect(browserPath('linux', (p) => p === '/dl/chrome')).toBe('/dl/chrome');
+      expect(browserPath('linux', no)).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('prefers D2L_BROWSER_PATH, and "playwright" forces the bundled Chromium', () => {
@@ -154,5 +194,14 @@ describe('browserPath', () => {
     expect(browserPath('darwin', yes)).toBe('/usr/bin/chromium');
     process.env.D2L_BROWSER_PATH = 'playwright';
     expect(browserPath('darwin', yes)).toBeUndefined();
+  });
+
+  it('lists the same browsers as the install script', async () => {
+    // @ts-expect-error plain JS module without types
+    const script = await import('../../scripts/browser.mjs');
+    const env = { PROGRAMFILES: 'C:\\PF', 'PROGRAMFILES(X86)': 'C:\\PF86', LOCALAPPDATA: 'C:\\LA' };
+    for (const platform of ['linux', 'win32', 'darwin', 'freebsd'] as NodeJS.Platform[]) {
+      expect(script.browserCandidates(platform, env)).toEqual(browserCandidates(platform, env));
+    }
   });
 });
