@@ -6,6 +6,8 @@ import { withAuthenticatedContext } from '../auth.js';
 import { extractFile } from '../extract.js';
 import type { DownloadedFile } from '../client.js';
 import { d2lHost, downloadRoot, maxFileBytes } from '../config.js';
+import { isDriveUrl } from '../drive-url.js';
+import { fetchDriveFile } from '../google.js';
 
 const MIME_BY_EXTENSION: Record<string, string> = {
   '.pdf': 'application/pdf',
@@ -136,7 +138,17 @@ export async function fetchWithSession(url: string): Promise<DownloadedFile> {
 
 export async function downloadFile(url: string, savePath?: string) {
   resolveDownloadDir(savePath); // fail before opening a browser if savePath is out of bounds
-  const { data, contentType: served, filename } = await fetchWithSession(url);
+  let file: DownloadedFile;
+  if (isDriveUrl(url)) {
+    const drive = await fetchDriveFile(url);
+    if (typeof drive === 'string') {
+      throw new Error(`That link is a Google Drive folder, not a file. Use list_drive_folder to see what's in it.\n\n${drive}`);
+    }
+    file = drive;
+  } else {
+    file = await fetchWithSession(url);
+  }
+  const { data, contentType: served, filename } = file;
   const finalPath = uniquePath(chooseTarget(savePath, filename));
   fs.writeFileSync(finalPath, data);
 
@@ -152,7 +164,7 @@ export async function downloadFile(url: string, savePath?: string) {
 
 export const fileTools = {
   download_file: {
-    description: `Download a file from D2L Brightspace. Provide a D2L content URL (e.g., https://<your-host>/content/enforced/<course>/file.docx or /content/enforced/...). Saved to the Downloads folder by default, or to a custom path. Returns the local file path, filename, size and content type, plus the text of PDF, Word, PowerPoint, Excel and plain-text files. Prefer read_file, which returns the contents without saving anything. Use this to save lecture slides, assignment files and other course materials linked in course content.`,
+    description: `Download a file from D2L Brightspace or Google Drive. Provide a D2L content URL (e.g., https://<your-host>/content/enforced/<course>/file.docx or /content/enforced/...) or a Google Drive/Docs file link (Docs save as Word, Sheets as Excel, Slides as PowerPoint). Saved to the Downloads folder by default, or to a custom path. Returns the local file path, filename, size and content type, plus the text of PDF, Word, PowerPoint, Excel and plain-text files. Prefer read_file, which returns the contents without saving anything. Use this to save lecture slides, assignment files and other course materials linked in course content.`,
     schema: {
       url: z.string().describe('The D2L URL or path of the file, e.g. /content/enforced/12345-CS101/notes.docx'),
       savePath: z.string().optional().describe('Optional: directory or full file path to save to. Defaults to ~/Downloads (or D2L_DOWNLOAD_DIR)'),
