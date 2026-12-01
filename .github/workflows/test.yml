@@ -21,8 +21,9 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
 
-      # Unit tests don't launch a browser, so skip the Chromium download.
       - run: npm ci --ignore-scripts
+      # The sign-in tests drive a real headless Chromium against fake login pages.
+      - run: npx playwright install --with-deps chromium
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
