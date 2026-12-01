@@ -1,6 +1,8 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import {
+  browserArgs,
   browserPath,
+  chromedriverPath,
   d2lBaseUrl,
   d2lHost,
   defaultCourseId,
@@ -138,7 +140,7 @@ describe('browserPath', () => {
     expect(browserPath('darwin', yes)).toBe(MAC_CHROME);
   });
 
-  it("falls back to Playwright's Chromium when Chrome is not there", () => {
+  it('leaves it to Selenium Manager when Chrome is not there', () => {
     delete process.env.D2L_BROWSER_PATH;
     expect(browserPath('darwin', no)).toBeUndefined();
   });
@@ -149,10 +151,40 @@ describe('browserPath', () => {
     expect(browserPath('win32', yes)).toBeUndefined();
   });
 
-  it('prefers D2L_BROWSER_PATH, and "playwright" forces the bundled Chromium', () => {
+  it('prefers D2L_BROWSER_PATH, and ignores the old "playwright" value', () => {
     process.env.D2L_BROWSER_PATH = '/usr/bin/chromium';
     expect(browserPath('darwin', yes)).toBe('/usr/bin/chromium');
     process.env.D2L_BROWSER_PATH = 'playwright';
-    expect(browserPath('darwin', yes)).toBeUndefined();
+    expect(browserPath('darwin', yes)).toBe(MAC_CHROME);
+    delete process.env.D2L_BROWSER_PATH;
+  });
+});
+
+describe('browserArgs', () => {
+  it('splits D2L_BROWSER_ARGS on spaces', () => {
+    expect(browserArgs(' --a=1  --b ')).toEqual(['--a=1', '--b']);
+    expect(browserArgs(undefined)).toEqual([]);
+    expect(browserArgs('--x --rules="MAP a b, MAP c d"')).toEqual(['--x', '--rules=MAP a b, MAP c d']);
+  });
+});
+
+describe('chromedriverPath', () => {
+  const yes = () => true;
+  const no = () => false;
+
+  it('prefers D2L_CHROMEDRIVER_PATH', () => {
+    process.env.D2L_CHROMEDRIVER_PATH = '/opt/chromedriver';
+    expect(chromedriverPath('darwin', 'arm64', no)).toBe('/opt/chromedriver');
+    delete process.env.D2L_CHROMEDRIVER_PATH;
+  });
+
+  it("uses the system chromedriver on a Pi, where Selenium Manager can't download one", () => {
+    expect(chromedriverPath('linux', 'arm64', yes)).toBe('/usr/bin/chromedriver');
+    expect(chromedriverPath('linux', 'arm64', no)).toBeUndefined();
+  });
+
+  it('leaves it to Selenium Manager elsewhere', () => {
+    expect(chromedriverPath('darwin', 'arm64', yes)).toBeUndefined();
+    expect(chromedriverPath('linux', 'x64', yes)).toBeUndefined();
   });
 });

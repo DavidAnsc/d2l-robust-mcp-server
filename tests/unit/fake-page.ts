@@ -1,21 +1,25 @@
 /**
- * A stand-in for a browser page, for testing the sign-in loops without a browser.
+ * A stand-in for the browser page, for testing the sign-in loops without a browser.
  *
- * Each fake page lists `shows`: bits of selector text. A selector counts as visible when it
- * contains one of them, so `shows: ['loginfmt']` makes Microsoft's email box visible.
- * `buttons` are button labels (for locators filtered by text). `click` maps a bit of
- * selector text (or a button label) to what happens: the name of the next page, or nothing.
+ * Each fake page lists `shows`: what is visible on it, as bits of CSS (`loginfmt`,
+ * `#idSIButton9`) or text on the page ("Skip for now", "Continue"). A selector part counts
+ * as visible when its CSS contains one of them, or its text pattern matches one.
+ * `click` maps one of those to what clicking it does: the name of the next page, or nothing.
  */
-import type { Page } from 'playwright';
+import type { BrowserPage, Selector, SelectorPart } from '../../src/browser.js';
 
 export interface FakeState {
   url: string;
   title?: string;
   shows?: string[];
-  buttons?: string[];
   errors?: string[];
   click?: [string, (fields: Record<string, string>) => string | void][];
 }
+
+const parts = (s: Selector): SelectorPart[] => (Array.isArray(s) ? s : [s]);
+const isHeading = (s: Selector) => parts(s).some((p) => p.css === '#loginHeader');
+const isError = (s: Selector) => parts(s).some((p) => p.css === '#passwordError');
+const fieldName = (s: Selector) => (parts(s).some((p) => /passwd|password/i.test(p.css)) ? 'password' : 'email');
 
 export class FakePage {
   current: string;
@@ -31,54 +35,46 @@ export class FakePage {
     return this.states[this.current];
   }
 
-  private go(next: string | void) {
-    if (!next) return;
-    if (!this.states[next]) throw new Error(`fake page: no page "${next}"`);
-    this.current = next;
-    this.fields = {};
+  /** What on this page the selector matches. */
+  private matches(selector: Selector): string[] {
+    return (this.state.shows ?? []).filter((shown) =>
+      parts(selector).some((p) => (p.text ? p.text.test(shown) : p.css.includes(shown)))
+    );
   }
 
-  private shown(selector: string): boolean {
-    return (this.state.shows ?? []).some((s) => selector.includes(s));
+  async isVisible(selector: Selector): Promise<boolean> {
+    if (isHeading(selector)) return !!this.state.title;
+    return this.matches(selector).length > 0;
   }
 
-  private press(key: string) {
-    const rule = (this.state.click ?? []).find(([k]) => key.includes(k));
-    this.log.push(`${this.current}: ${rule ? rule[0] : key}`);
-    if (rule) this.go(rule[1](this.fields));
+  async click(selector: Selector): Promise<void> {
+    const shown = this.matches(selector);
+    if (!shown.length) throw new Error('Nothing to click on the page.');
+    const rule = (this.state.click ?? []).find(([k]) => shown.includes(k));
+    this.log.push(`${this.current}: ${rule ? rule[0] : shown[0]}`);
+    const next = rule?.[1](this.fields);
+    if (next) {
+      if (!this.states[next]) throw new Error(`fake page: no page "${next}"`);
+      this.current = next;
+      this.fields = {};
+    }
   }
 
-  private fieldName(selector: string): string {
-    return /passwd/i.test(selector) ? 'password' : 'email';
+  async fill(selector: Selector, value: string): Promise<void> {
+    this.fields[fieldName(selector)] = value;
   }
 
-  locator(selector: string, label?: RegExp): FakeLocator {
-    return new FakeLocator(this, selector, label);
+  async value(selector: Selector): Promise<string> {
+    return this.fields[fieldName(selector)] ?? '';
   }
 
-  /** Used by FakeLocator. */
-  _visible(selector: string, label?: RegExp): boolean {
-    if (label) return selector.includes('button') && (this.state.buttons ?? []).some((b) => label.test(b));
-    if (/#loginHeader|h1/.test(selector) && this.state.title) return true;
-    return this.shown(selector);
-  }
-  _click(selector: string, label?: RegExp) {
-    const button = label && (this.state.buttons ?? []).find((b) => label.test(b));
-    this.press(button ?? selector);
-  }
-  _texts(selector: string): string[] {
-    if (/#passwordError|\[role="alert"\]/.test(selector)) return this.state.errors ?? [];
-    if (/#loginHeader|h1/.test(selector)) return this.state.title ? [this.state.title] : [];
+  async texts(selector: Selector): Promise<string[]> {
+    if (isError(selector)) return this.state.errors ?? [];
+    if (isHeading(selector)) return this.state.title ? [this.state.title] : [];
     return [];
   }
-  _fill(selector: string, value: string) {
-    this.fields[this.fieldName(selector)] = value;
-  }
-  _value(selector: string): string {
-    return this.fields[this.fieldName(selector)] ?? '';
-  }
 
-  url(): string {
+  async url(): Promise<string> {
     return this.state.url;
   }
   async content(): Promise<string> {
@@ -87,53 +83,13 @@ export class FakePage {
   async goto(url: string): Promise<void> {
     throw new Error(`fake page: unexpected goto ${url}`);
   }
-  async waitForTimeout(): Promise<void> {
+  async wait(): Promise<void> {
     await new Promise((r) => setTimeout(r, 5));
   }
-  async waitForLoadState(): Promise<void> {}
+  async waitForLoad(): Promise<void> {}
+  async close(): Promise<void> {}
 
-  asPage(): Page {
-    return this as unknown as Page;
-  }
-}
-
-class FakeLocator {
-  private alt?: FakeLocator;
-  constructor(private page: FakePage, private selector: string, private label?: RegExp) {}
-
-  first(): FakeLocator {
-    return this;
-  }
-  filter(opts: { hasText: RegExp }): FakeLocator {
-    return new FakeLocator(this.page, this.selector, opts.hasText);
-  }
-  or(other: FakeLocator): FakeLocator {
-    const l = new FakeLocator(this.page, this.selector, this.label);
-    l.alt = other;
-    return l;
-  }
-  private own(): boolean {
-    return this.page._visible(this.selector, this.label);
-  }
-  async isVisible(): Promise<boolean> {
-    return this.own() || (this.alt ? await this.alt.isVisible() : false);
-  }
-  async click(): Promise<void> {
-    if (!this.own() && this.alt) return this.alt.click();
-    this.page._click(this.selector, this.label);
-  }
-  async fill(value: string): Promise<void> {
-    this.page._fill(this.selector, value);
-  }
-  async inputValue(): Promise<string> {
-    return this.page._value(this.selector);
-  }
-  async allInnerTexts(): Promise<string[]> {
-    return this.page._texts(this.selector);
-  }
-  async innerText(): Promise<string> {
-    const t = this.page._texts(this.selector)[0];
-    if (t === undefined) throw new Error('not found');
-    return t;
+  asPage(): BrowserPage {
+    return this as unknown as BrowserPage;
   }
 }

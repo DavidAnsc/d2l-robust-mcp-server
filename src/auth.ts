@@ -2,16 +2,16 @@
  * Getting from the saved browser session to a Brightspace API token.
  *
  * Brightspace's own web pages call its API with a short-lived bearer token. We open the
- * home page in the saved Playwright profile, watch its outgoing API requests and keep the
+ * home page in the saved browser profile, watch its outgoing API requests and keep the
  * token they carry. The profile's cookies are what keep you logged in between runs.
  *
  * When the profile is no longer logged in:
  *  - with a display: a visible browser window opens so you can log in;
  *  - headless-only (no display, or HTTP mode): SessionExpiredError, so the caller can tell you.
  */
-import { chromium, BrowserContext, Page } from 'playwright';
+import { Browser, type Cookie } from './browser.js';
 import { chmodSync, existsSync, mkdirSync } from 'fs';
-import { browserLaunchOptions, d2lBaseUrl, isHeadlessOnly, loginCredentials, sessionPath } from './config.js';
+import { d2lBaseUrl, isHeadlessOnly, loginCredentials, sessionPath } from './config.js';
 import { isLoginPage, tryAutoLogin } from './login-page.js';
 import { markSessionExpired, markSessionValid, SessionExpiredError } from './session.js';
 import { restoreCookies, saveCookies, writeSavedCookies } from './saved-cookies.js';
@@ -32,7 +32,7 @@ let tokenCache = { token: '', expiresAt: 0 };
 let inFlight: Promise<string> | null = null;
 
 /**
- * Chromium can only have the saved profile open once at a time. Every use of it (token
+ * Chrome can only have the saved profile open once at a time. Every use of it (token
  * refresh, cookie-based download, session import) runs through this queue.
  */
 let profileQueue: Promise<unknown> = Promise.resolve();
@@ -42,35 +42,14 @@ export function withProfile<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/**
- * Open a browser on a saved profile. If no browser is installed (the Chromium download was
- * skipped or failed during `npm ci`), say how to fix it instead of Playwright's long message.
- */
-export async function launchProfile(
-  profile: string,
-  options: { headless: boolean; viewport?: { width: number; height: number } }
-): Promise<BrowserContext> {
-  try {
-    return await chromium.launchPersistentContext(profile, { ...browserLaunchOptions(), ...options });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (/Executable doesn't exist|Failed to launch.*(ENOENT|no such file)/is.test(message)) {
-      const custom = browserLaunchOptions().executablePath;
-      throw new Error(
-        custom
-          ? `No browser at ${custom}. Set D2L_BROWSER_PATH to a Chrome or Chromium that exists.`
-          : 'No browser installed for logging in to Brightspace. Run `npx playwright install chromium` ' +
-            'in the d2l-robust-mcp-server folder, or set D2L_BROWSER_PATH to a Chrome you already have ' +
-            '(on a Mac: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome").'
-      );
-    }
-    throw error;
-  }
+/** Open a browser on a saved profile. Close it when done. */
+export async function launchProfile(profile: string, options: { headless: boolean; width?: number; height?: number }): Promise<Browser> {
+  return Browser.launch(profile, options);
 }
 
 /** Open the saved profile, putting back the login cookies Chromium dropped on the last close. */
-async function launch(headless: boolean, restore = true): Promise<BrowserContext> {
-  const context = await launchProfile(sessionPath(), { headless, viewport: { width: 1280, height: 720 } });
+async function launch(headless: boolean, restore = true): Promise<Browser> {
+  const context = await launchProfile(sessionPath(), { headless, width: 1280, height: 720 });
   if (restore) {
     try {
       await restoreCookies(context);
@@ -91,26 +70,40 @@ function expired(): never {
  * `unattended`: nobody is watching, so give up quickly if a login is needed.
  * Returns null when a login is needed and `unattended` is true.
  */
-async function captureToken(context: BrowserContext, unattended: boolean): Promise<string | null> {
+async function captureToken(context: Browser, unattended: boolean): Promise<string | null> {
   const mode = unattended ? 'unattended' : 'interactive';
   const page = await context.newPage();
   let token = '';
-
-  page.on('request', (request) => {
-    if (!request.url().includes('/d2l/api/')) return;
-    const auth = request.headers()['authorization'];
-    if (auth?.startsWith('Bearer ')) token = auth.slice(7);
-  });
+  const apiRequests = new Set<string>();
+  /** Look through the requests the page made since last time for one carrying the token. */
+  const scan = async () => {
+    for (const event of await context.networkEvents()) {
+      const { method, params } = event;
+      if (method === 'Network.requestWillBeSent' && String(params.request?.url).includes('/d2l/api/')) {
+        apiRequests.add(params.requestId);
+        const found = bearer(params.request?.headers);
+        if (found) token = found;
+      } else if (method === 'Network.requestWillBeSentExtraInfo' && apiRequests.has(params.requestId)) {
+        const found = bearer(params.headers);
+        if (found) token = found;
+      }
+    }
+  };
 
   try {
-    await page.goto(`${d2lBaseUrl()}/d2l/home`, { waitUntil: 'networkidle' });
+    await page.goto(`${d2lBaseUrl()}/d2l/home`);
+    await scan();
 
     let signedInJustNow = false;
-    if (isLoginPage(page.url())) {
+    if (isLoginPage(await page.url())) {
       if (await tryAutoLogin(page, loginCredentials(), { sso: TIMEOUTS.ssoRedirect[mode], password: TIMEOUTS.passwordLogin })) {
         signedInJustNow = true;
         // Sign-in can land on a page that makes no API calls; load home again so one carries a token.
-        if (!token) await page.goto(`${d2lBaseUrl()}/d2l/home`, { waitUntil: 'networkidle' });
+        await scan();
+        if (!token) {
+          await page.goto(`${d2lBaseUrl()}/d2l/home`);
+          await scan();
+        }
       } else if (unattended) {
         return null;
       }
@@ -120,15 +113,17 @@ async function captureToken(context: BrowserContext, unattended: boolean): Promi
     const wait = signedInJustNow ? Math.max(TIMEOUTS.tokenCapture[mode], TIMEOUTS.tokenAfterSignIn) : TIMEOUTS.tokenCapture[mode];
     const deadline = Date.now() + wait;
     while (!token && Date.now() < deadline) {
-      if (isLoginPage(page.url())) {
+      if (isLoginPage(await page.url())) {
         if (unattended) return null;
-        await page.waitForTimeout(2000); // a person is logging in
+        await page.wait(2000); // a person is logging in
+        await scan();
         continue;
       }
       // Logged in; nudge the page into making API calls if it hasn't yet.
-      await page.waitForTimeout(2000);
-      await page.evaluate(() => window.scrollBy(0, 100));
-      await page.waitForTimeout(1000);
+      await page.wait(2000);
+      await page.evaluate('window.scrollBy(0, 100)').catch(() => undefined);
+      await page.wait(1000);
+      await scan();
     }
 
     if (!token) {
@@ -139,6 +134,14 @@ async function captureToken(context: BrowserContext, unattended: boolean): Promi
   } finally {
     await page.close();
   }
+}
+
+/** The token in a request's Authorization header, or ''. */
+function bearer(headers: Record<string, string> | undefined): string {
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    if (name.toLowerCase() === 'authorization' && /^Bearer /.test(value)) return value.slice(7);
+  }
+  return '';
 }
 
 async function fetchToken(): Promise<string> {
@@ -215,7 +218,7 @@ export function getTokenExpiry(): number {
  * Run `fn` with a logged-in browser context, for requests that need the session's cookies
  * rather than the API token (files under /content/). The context is closed afterwards.
  */
-export function withAuthenticatedContext<T>(fn: (context: BrowserContext) => Promise<T>): Promise<T> {
+export function withAuthenticatedContext<T>(fn: (context: Browser) => Promise<T>): Promise<T> {
   return withProfile(async () => {
     const context = await getAuthenticatedContext();
     try {
@@ -230,7 +233,7 @@ export function withAuthenticatedContext<T>(fn: (context: BrowserContext) => Pro
  * Replace the saved session's cookies (from `d2l-mcp-auth --export`, or pushed over HTTP),
  * then check that they work. Returns the new token's expiry.
  */
-export async function importCookies(cookies: Parameters<BrowserContext['addCookies']>[0]): Promise<number> {
+export async function importCookies(cookies: Cookie[]): Promise<number> {
   await withProfile(async () => {
     mkdirSync(sessionPath(), { recursive: true, mode: 0o700 });
     chmodSync(sessionPath(), 0o700);
@@ -250,7 +253,7 @@ export async function importCookies(cookies: Parameters<BrowserContext['addCooki
 }
 
 /** Use withAuthenticatedContext instead: this one is not queued. The caller must close it. */
-async function getAuthenticatedContext(): Promise<BrowserContext> {
+async function getAuthenticatedContext(): Promise<Browser> {
   const quiet = existsSync(sessionPath()) || loginCredentials() !== undefined;
   const headlessOnly = isHeadlessOnly();
   if (!quiet && headlessOnly) expired();
@@ -259,11 +262,11 @@ async function getAuthenticatedContext(): Promise<BrowserContext> {
   let context = await launch(headless);
   try {
     let page = await context.newPage();
-    await page.goto(`${d2lBaseUrl()}/d2l/home`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${d2lBaseUrl()}/d2l/home`);
 
     const mode = headless ? 'unattended' : 'interactive';
     const auto = { sso: TIMEOUTS.ssoRedirect[mode], password: TIMEOUTS.passwordLogin };
-    if (isLoginPage(page.url()) && !(await tryAutoLogin(page, loginCredentials(), auto))) {
+    if (isLoginPage(await page.url()) && !(await tryAutoLogin(page, loginCredentials(), auto))) {
       if (headless) {
         await context.close();
         if (headlessOnly) expired();
@@ -271,10 +274,10 @@ async function getAuthenticatedContext(): Promise<BrowserContext> {
         headless = false;
         context = await launch(false);
         page = await context.newPage();
-        await page.goto(`${d2lBaseUrl()}/d2l/home`, { waitUntil: 'domcontentloaded' });
+        await page.goto(`${d2lBaseUrl()}/d2l/home`);
       }
       // A person is at the window: wait for them to finish logging in.
-      await page.waitForURL((url) => !isLoginPage(url.toString()), { timeout: TIMEOUTS.manualLogin });
+      await page.waitForURL((url) => !isLoginPage(url), TIMEOUTS.manualLogin);
     }
 
     await page.close();

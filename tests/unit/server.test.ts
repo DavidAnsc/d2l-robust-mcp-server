@@ -37,7 +37,7 @@ describe('errorResult', () => {
     expect(textOf(errorResult(new Error('boom')))).toBe('Error: boom');
   });
 
-  it('drops Playwright call logs and colour codes', () => {
+  it('drops driver call logs and colour codes', () => {
     const e = new Error('page.goto: net::ERR_FAILED at https://x/d2l/home\nCall log:\n\u001b[2m  - navigating\u001b[22m');
     expect(textOf(errorResult(e))).toBe('Error: page.goto: net::ERR_FAILED at https://x/d2l/home');
   });

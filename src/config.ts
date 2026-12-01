@@ -61,7 +61,7 @@ export function displayTimeZone(): string | undefined {
 }
 
 /**
- * Where the Playwright browser profile (cookies, SSO state) lives.
+ * Where the browser profile (cookies, SSO state) lives.
  * Override with D2L_SESSION_PATH, e.g. when running as a dedicated service user.
  */
 export function sessionPath(): string {
@@ -193,25 +193,45 @@ export const SYSTEM_CHROME: Partial<Record<NodeJS.Platform, string>> = {
 };
 
 /**
- * Which browser binary to launch, or undefined for the Chromium Playwright downloaded:
- *  1. D2L_BROWSER_PATH, if set (D2L_BROWSER_PATH=playwright forces Playwright's own);
+ * Which browser binary to launch, or undefined to let Selenium Manager find Chrome (and
+ * download Chrome for Testing if there is none):
+ *  1. D2L_BROWSER_PATH, if set;
  *  2. else Google Chrome at its default location, if it is installed there (macOS);
- *  3. else Playwright's Chromium.
+ *  3. else whatever Selenium Manager finds.
  */
 export function browserPath(
   platform: NodeJS.Platform = process.platform,
   exists: (path: string) => boolean = existsSync
 ): string | undefined {
   const configured = process.env.D2L_BROWSER_PATH;
-  if (configured) return configured.toLowerCase() === 'playwright' ? undefined : configured;
+  // "playwright" meant Playwright's own Chromium, which is gone: treat it as unset.
+  if (configured && configured.toLowerCase() !== 'playwright') return configured;
   const chrome = SYSTEM_CHROME[platform];
   return chrome && exists(chrome) ? chrome : undefined;
 }
 
-/** Options for launching the browser (see browserPath). */
-export function browserLaunchOptions(): { executablePath?: string } {
-  const path = browserPath();
-  return path ? { executablePath: path } : {};
+/**
+ * Extra Chrome command-line flags from D2L_BROWSER_ARGS, separated by spaces; a value with
+ * spaces goes in double quotes, e.g. --proxy-server=http://proxy:3128 --host-rules="MAP a b".
+ */
+export function browserArgs(value: string | undefined = process.env.D2L_BROWSER_ARGS): string[] {
+  return ((value ?? '').match(/(?:[^\s"]+|"[^"]*")+/g) ?? []).map((arg) => arg.replace(/"/g, ''));
+}
+
+/**
+ * Which chromedriver to use, or undefined for Selenium Manager to fetch the matching one:
+ *  1. D2L_CHROMEDRIVER_PATH, if set;
+ *  2. on Linux on ARM (Raspberry Pi), where Selenium Manager has no downloads, the system
+ *     one (/usr/bin/chromedriver, from the chromium-driver package), if it is there.
+ */
+export function chromedriverPath(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+  exists: (path: string) => boolean = existsSync
+): string | undefined {
+  if (process.env.D2L_CHROMEDRIVER_PATH) return process.env.D2L_CHROMEDRIVER_PATH;
+  if (platform === 'linux' && arch.startsWith('arm') && exists('/usr/bin/chromedriver')) return '/usr/bin/chromedriver';
+  return undefined;
 }
 
 /** Largest file read_file will fetch, in bytes (D2L_MAX_FILE_MB, default 50). */

@@ -117,16 +117,16 @@ export async function fetchWithSession(url: string): Promise<DownloadedFile> {
   const target = resolveD2LUrl(url);
   const urlFilename = decodeURIComponent(target.pathname.split('/').pop() || 'download');
   return withAuthenticatedContext(async (context) => {
-    const response = await context.request.get(target.toString(), { maxRedirects: 5 });
-    if (!response.ok()) {
-      throw new Error(`Failed to download file: ${response.status()} ${response.statusText()}`);
+    const response = await context.get(target.toString(), { maxRedirects: 5 });
+    if (response.status >= 400) {
+      throw new Error(`Failed to download file: HTTP ${response.status}`);
     }
-    const headers = response.headers();
+    const headers = response.headers;
     const limit = maxFileBytes();
     if (Number(headers['content-length'] || 0) > limit) {
       throw new Error(`File is over the ${limit / 1048576} MB limit (D2L_MAX_FILE_MB).`);
     }
-    const data = await response.body();
+    const data = response.body;
     if (data.length > limit) throw new Error(`File is over the ${limit / 1048576} MB limit (D2L_MAX_FILE_MB).`);
     return {
       data,

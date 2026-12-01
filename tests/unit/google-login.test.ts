@@ -11,12 +11,11 @@ const PAGES: Record<string, FakeState> = {
   confirm: {
     url: 'https://accounts.google.com/speedbump/samlconfirmaccount?continue=x',
     title: 'Verify it’s you',
-    shows: ['Verify it.s you'],
-    buttons: ['Continue'],
+    shows: ['Verify it\u2019s you', 'Continue'],
     click: [['Continue', () => 'drive']],
   },
   // A real two-step page: a code to type.
-  totp: { url: 'https://accounts.google.com/v3/signin/challenge/totp', title: '2-Step Verification', shows: ['2-Step Verification'], buttons: ['Next'] },
+  totp: { url: 'https://accounts.google.com/v3/signin/challenge/totp', title: '2-Step Verification', shows: ['2-Step Verification', 'Next'] },
   drive: { url: 'https://drive.google.com/drive/my-drive' },
 };
 

@@ -11,7 +11,7 @@
  * D2L_USERNAME / D2L_PASSWORD (see login-page.ts). The Microsoft session D2L already uses is
  * often still valid, in which case no password is typed at all.
  */
-import type { BrowserContext } from 'playwright';
+import type { Browser as BrowserContext } from './browser.js';
 import { launchProfile, withProfile } from './auth.js';
 import type { DownloadedFile } from './client.js';
 import { googleEmail, isHeadlessOnly, loginCredentials, maxFileBytes, sessionPath } from './config.js';
@@ -30,7 +30,7 @@ const SIGNED_OUT = Symbol('signed out');
 type Step<T> = (context: BrowserContext) => Promise<T | typeof SIGNED_OUT>;
 
 async function openProfile(headless: boolean): Promise<BrowserContext> {
-  const context = await launchProfile(sessionPath(), { headless, viewport: { width: 1280, height: 800 } });
+  const context = await launchProfile(sessionPath(), { headless, width: 1280, height: 800 });
   try {
     await restoreCookies(context);
   } catch (error) {
@@ -83,7 +83,7 @@ async function signIn(context: BrowserContext, options: { visible?: boolean } = 
           `Finish signing in in the browser window; waiting up to ${MANUAL_SIGN_IN_MS / 60_000} minutes...`
       );
       try {
-        await page.waitForURL((url) => isSignedInGooglePage(url.toString()), { timeout: MANUAL_SIGN_IN_MS });
+        await page.waitForURL((url) => isSignedInGooglePage(url), MANUAL_SIGN_IN_MS);
       } catch {
         await windowed.close().catch(() => undefined);
         throw error;
@@ -100,9 +100,9 @@ async function signIn(context: BrowserContext, options: { visible?: boolean } = 
   await context.close().catch(() => undefined);
   const visible = await openProfile(false);
   const page = await visible.newPage();
-  await page.goto(googleSignInUrl(email), { waitUntil: 'domcontentloaded' });
+  await page.goto(googleSignInUrl(email));
   try {
-    await page.waitForURL((url) => isSignedInGooglePage(url.toString()), { timeout: MANUAL_SIGN_IN_MS });
+    await page.waitForURL((url) => isSignedInGooglePage(url), MANUAL_SIGN_IN_MS);
   } catch {
     await visible.close();
     markGoogleSignedOut();
@@ -147,15 +147,13 @@ interface Got {
 
 /** GET with the profile's cookies. Google answers a signed-out request with a redirect to its sign-in page. */
 async function get(context: BrowserContext, url: string): Promise<Got | typeof SIGNED_OUT> {
-  const response = await context.request.get(url, { maxRedirects: 10, failOnStatusCode: false });
-  if (onSignInPage(response.url())) return SIGNED_OUT;
-  const headers = response.headers();
+  const response = await context.get(url, { maxRedirects: 10 });
+  if (onSignInPage(response.url)) return SIGNED_OUT;
   const limit = maxFileBytes();
   const tooBig = () => new Error(`File is over the ${limit / 1048576} MB limit (D2L_MAX_FILE_MB).`);
-  if (Number(headers['content-length'] || 0) > limit) throw tooBig();
-  const body = await response.body();
-  if (body.length > limit) throw tooBig();
-  return { status: response.status(), url: response.url(), headers, body };
+  if (Number(response.headers['content-length'] || 0) > limit) throw tooBig();
+  if (response.body.length > limit) throw tooBig();
+  return response;
 }
 
 function checkStatus(got: Got, what: string): void {
@@ -261,30 +259,44 @@ export async function searchDrive(query: string, limit = 25): Promise<DriveEntry
   return withGoogle(async (context) => {
     const page = await context.newPage();
     const found = new Map<string, DriveEntry>();
-    page.on('response', async (response) => {
-      const url = response.url();
-      if (!/clients6\.google\.com\/(batch\/)?drive|\/drive\/v[23](internal|beta)?\/files/.test(url)) return;
-      const sent = decodeURIComponent(`${url} ${response.request().postData() ?? ''}`).replace(/\+/g, ' ');
-      if (!/fullText|title contains|name contains/i.test(sent)) return; // other lists on the page (recent files, sidebar)
-      try {
-        for (const e of parseSearchResponse(await response.text())) if (!found.has(e.id)) found.set(e.id, e);
-      } catch {
-        // a response we can't read: ignore it
+    // The file lists the page downloads: from the network events Chrome logs. A response's
+    // body can be read once it has finished loading.
+    const sent = new Map<string, string>(); // requestId -> URL and POST body
+    const collect = async () => {
+      for (const { method, params } of await context.networkEvents()) {
+        if (method === 'Network.requestWillBeSent') {
+          const url = String(params.request?.url ?? '');
+          if (!/clients6\.google\.com\/(batch\/)?drive|\/drive\/v[23](internal|beta)?\/files/.test(url)) continue;
+          let body = String(params.request?.postData ?? '');
+          if (!body && params.request?.hasPostData) body = await context.requestPostData(params.requestId);
+          sent.set(params.requestId, `${url} ${body}`);
+        } else if (method === 'Network.loadingFinished' && sent.has(params.requestId)) {
+          const request = decodeURIComponent(sent.get(params.requestId)!).replace(/\+/g, ' ');
+          if (!/fullText|title contains|name contains/i.test(request)) continue; // other lists on the page (recent files, sidebar)
+          try {
+            for (const e of parseSearchResponse(await context.responseBody(params.requestId))) if (!found.has(e.id)) found.set(e.id, e);
+          } catch {
+            // a response we can't read: ignore it
+          }
+        }
       }
-    });
+    };
     try {
-      await page.goto(`https://drive.google.com/drive/search?q=${encodeURIComponent(q)}`, { waitUntil: 'domcontentloaded' });
-      if (onSignInPage(page.url())) return SIGNED_OUT;
-      await page.waitForLoadState('networkidle', { timeout: SEARCH_WAIT_MS }).catch(() => undefined);
-      for (let waited = 0; !found.size && waited < 5000; waited += 500) await page.waitForTimeout(500);
-      if (onSignInPage(page.url())) return SIGNED_OUT;
+      await context.networkEvents(); // start from this search's requests
+      await page.goto(`https://drive.google.com/drive/search?q=${encodeURIComponent(q)}`);
+      if (onSignInPage(await page.url())) return SIGNED_OUT;
+      for (let waited = 0; !found.size && waited < SEARCH_WAIT_MS; waited += 500) {
+        await collect();
+        if (!found.size) await page.wait(500);
+      }
+      if (onSignInPage(await page.url())) return SIGNED_OUT;
 
       if (!found.size) {
         // Fallback: the rows on the page (title only; the kind is worked out when read).
         const rows = await page
-          .locator('[data-id]')
-          .evaluateAll((els) =>
-            els.map((e) => ({ id: e.getAttribute('data-id') || '', label: e.getAttribute('aria-label') || (e.textContent || '').trim().split('\n')[0] }))
+          .evaluate<Array<{ id: string; label: string }>>(
+            `return [...document.querySelectorAll('[data-id]')].map((e) => ({ id: e.getAttribute('data-id') || '', ` +
+              `label: e.getAttribute('aria-label') || (e.textContent || '').trim().split('\\n')[0] }))`
           )
           .catch(() => [] as Array<{ id: string; label: string }>);
         for (const r of rows) {
