@@ -125,7 +125,7 @@ export function resetSessionStatus(): void {
   tokenExpiresAt = null;
 }
 
-/** A cookie as Playwright's storageState() returns it. */
+/** A cookie as the browser reports it, and as session export files store it. */
 export interface ExportedCookie {
   name: string;
   value: string;

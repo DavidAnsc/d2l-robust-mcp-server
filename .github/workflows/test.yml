@@ -21,7 +21,7 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
 
-      # Unit tests don't launch a browser, so skip the Chromium download.
+      # Unit tests don't launch a browser.
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm test

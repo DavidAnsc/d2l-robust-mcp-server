@@ -34,7 +34,7 @@ It also fixes several bugs (see [What changed from upstream](#what-changed-from-
 ## How it works
 
 Brightspace's web pages call its REST API with a short-lived bearer token. This server opens
-Brightspace in a saved, logged-in browser profile (Playwright + Chromium), captures that token
+Brightspace in a saved, logged-in browser profile (Chrome driven by Selenium WebDriver), captures that token
 and calls the same API. It only ever sends `GET` requests: it never submits, posts or changes
 anything.
 
@@ -51,16 +51,16 @@ Requires Node.js 20 or newer.
 ```bash
 git clone https://github.com/DavidAnsc/d2l-robust-mcp-server.git
 cd d2l-robust-mcp-server
-npm ci          # installs, builds, and downloads Chromium
+npm ci          # installs and builds
 npm link        # puts d2l-mcp and d2l-mcp-auth on your PATH
 ```
 
-On a Mac with Google Chrome in `/Applications`, the server uses that Chrome and `npm ci`
-downloads no browser. Everywhere else, `npm ci` downloads Playwright's Chromium (about
-250 MB in two parts). After each part reaches 100% it unpacks with no progress shown, which
-can take a few minutes. If the download fails, the rest of the install still finishes and
-prints how to fix it. To use another browser, set `D2L_BROWSER_PATH` (see
-[Configuration](#configuration)) both when installing and when running.
+The server drives Google Chrome (or Chromium) with Selenium WebDriver. On a Mac with Chrome in
+`/Applications` it uses that Chrome. The first time it starts a browser, Selenium Manager (part
+of `selenium-webdriver`) downloads the chromedriver that matches your Chrome into
+`~/.cache/selenium`, and downloads Chrome for Testing too if no Chrome is installed, so the
+first sign-in needs internet access and takes a little longer. To use another browser or
+driver, set `D2L_BROWSER_PATH` or `D2L_CHROMEDRIVER_PATH` (see [Configuration](#configuration)).
 
 ## Quick start (Claude Desktop)
 
@@ -378,7 +378,9 @@ closes. So the login also keeps a copy of its cookies in `~/.d2l-session/d2l-mcp
 | `D2L_HTTP_ALLOW_SESSION_PUSH` | `true` | Accept `d2l-mcp-auth --push` at `POST /session` |
 | `D2L_NOTIFY_URL` | none | POST a message here when the login expires (e.g. `https://ntfy.sh/<topic>`) |
 | `D2L_MAX_FILE_MB` | `50` | Largest file `read_file` will fetch |
-| `D2L_BROWSER_PATH` | Google Chrome in `/Applications` on macOS if installed, else Playwright's Chromium | Another Chrome or Chromium to use, e.g. `/usr/bin/chromium`; `playwright` forces Playwright's Chromium |
+| `D2L_BROWSER_PATH` | Google Chrome in `/Applications` on macOS if installed, else whatever Selenium Manager finds | Another Chrome or Chromium to use, e.g. `/usr/bin/chromium` |
+| `D2L_CHROMEDRIVER_PATH` | `/usr/bin/chromedriver` on Linux on ARM (Raspberry Pi) if installed, else fetched by Selenium Manager | The chromedriver to drive the browser with; it must match the browser's version |
+| `D2L_BROWSER_ARGS` | none | Extra Chrome flags, space-separated; quote a value with spaces, e.g. `--proxy-server=http://proxy:3128` |
 | `D2L_PUSH_URL` | none | Default server for `d2l-mcp-auth --push` |
 | `D2L_ACTIVE_COURSES` | none | Comma-separated `orgUnitId`s that count as active, overriding the date rules |
 | `D2L_CACHE` | on | `off` turns off the [text cache](#text-cache) |
@@ -409,6 +411,7 @@ src/
   auth-cli.ts      d2l-mcp-auth
   sync-cli.ts      d2l-mcp-sync: Markdown copy of each course
   config.ts        every environment setting
+  browser.ts       the browser (Chrome via Selenium WebDriver): pages, cookies, network log
   auth.ts          saved browser session → API token
   session.ts       session state, SessionExpiredError, export-file format
   client.ts        read-only Brightspace API client (JSON and files)
@@ -469,6 +472,8 @@ add the client call it needs, and spread the module into `readOnlyTools` in `src
   - The file-download login path could hand back a browser that was not logged in.
   - `D2L_COURSE_ID` was read once at startup, and a malformed value was silently accepted.
 - **Changed:**
+  - The browser is driven with Selenium WebDriver instead of Playwright. Nothing is
+    downloaded at install; Selenium Manager fetches the matching chromedriver on first use.
   - The API client is GET-only.
   - Configuration lives in one module, tool registration is table-driven, and
     `dist/` is no longer committed (it is built on install).

@@ -34,8 +34,8 @@ sudo apt-get install -y nodejs
 # As the user the service will run as (here: pi), not root
 git clone https://github.com/DavidAnsc/d2l-robust-mcp-server.git ~/d2l-robust-mcp-server
 cd ~/d2l-robust-mcp-server
-npm ci                                       # also builds, and downloads Chromium for this user
-sudo npx playwright install-deps chromium    # system libraries Chromium needs
+npm ci                                               # installs and builds
+sudo apt-get install -y chromium chromium-driver     # the browser and the matching chromedriver
 ```
 
 Optional but worthwhile for study guides: the programs that read old Office files, render
@@ -45,10 +45,11 @@ pages as pictures and OCR scanned PDFs (about 400 MB; skip any you don't need):
 sudo apt-get install -y poppler-utils tesseract-ocr libreoffice-core libreoffice-writer libreoffice-impress libreoffice-calc
 ```
 
-Install as the service user, not with `sudo npm install -g`: Playwright downloads Chromium into
-the installing user's home (`~/.cache/ms-playwright`), so a root install leaves the service
-user without a browser. If Playwright's Chromium won't run on your Pi, install the system one
-(`sudo apt-get install -y chromium`) and set `D2L_BROWSER_PATH=/usr/bin/chromium`.
+Install as the service user, not with `sudo npm install -g`. The server drives the system
+Chromium with Selenium WebDriver. Selenium Manager has no downloads for ARM Linux, so on a Pi it
+uses the system chromedriver at `/usr/bin/chromedriver` (from `chromium-driver`, which apt keeps
+at the same version as `chromium`). If Chromium is somewhere else, set
+`D2L_BROWSER_PATH=/usr/bin/chromium` (and `D2L_CHROMEDRIVER_PATH` for the driver).
 
 ## 2. Run it as a service
 
@@ -220,7 +221,9 @@ both copies.
 | `D2L_HTTP_ENABLE_DOWNLOAD` | `false` | Expose `download_file`, which writes files on the Pi |
 | `D2L_NOTIFY_URL` | none | POST a message here when the login expires (e.g. an ntfy.sh topic) |
 | `D2L_MAX_FILE_MB` | `50` | Largest file `read_file` will fetch |
-| `D2L_BROWSER_PATH` | Google Chrome in `/Applications` on macOS if installed, else Playwright's Chromium | Another Chrome or Chromium to use, e.g. `/usr/bin/chromium`; `playwright` forces Playwright's Chromium |
+| `D2L_BROWSER_PATH` | Google Chrome in `/Applications` on macOS if installed, else whatever Selenium Manager finds | Another Chrome or Chromium to use, e.g. `/usr/bin/chromium` |
+| `D2L_CHROMEDRIVER_PATH` | `/usr/bin/chromedriver` on Linux on ARM (Raspberry Pi) if installed, else fetched by Selenium Manager | The chromedriver to drive the browser with; it must match the browser's version |
+| `D2L_BROWSER_ARGS` | none | Extra Chrome flags, space-separated; quote a value with spaces, e.g. `--proxy-server=http://proxy:3128` |
 | `D2L_DOWNLOAD_DIR` | none | When set, `download_file` only writes inside this folder |
 | `D2L_OAUTH` | `false` | Offer OAuth sign-in (for claude.ai connectors); needs `D2L_PUBLIC_URL` |
 | `D2L_PUBLIC_URL` | none | The HTTPS address clients reach the Pi at, e.g. your Funnel address |

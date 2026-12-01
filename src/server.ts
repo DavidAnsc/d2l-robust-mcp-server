@@ -50,7 +50,7 @@ const readOnlyTools: Record<string, ToolDef> = {
   ...driveTools,
 };
 
-/** First line of an error, without terminal colour codes (Playwright adds a call log and ANSI codes). */
+/** First line of an error, without terminal colour codes (browser drivers add call logs and ANSI codes). */
 export function cleanMessage(message: string): string {
   // eslint-disable-next-line no-control-regex
   return message.replace(/\u001b\[[0-9;]*m/g, '').split('\nCall log:')[0].trim();

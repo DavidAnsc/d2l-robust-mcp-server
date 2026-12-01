@@ -71,7 +71,7 @@ async function readSession(): Promise<ExportFile> {
   const context = await launchProfile(profile, { headless: true });
   try {
     await restoreCookies(context); // include the session cookies the browser dropped on close
-    const { cookies } = await context.storageState();
+    const cookies = await context.cookies();
     return { format: 'd2l-mcp-session', version: 1, host: d2lHost(), exportedAt: new Date().toISOString(), cookies };
   } finally {
     await context.close();

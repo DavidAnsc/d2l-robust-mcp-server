@@ -11,7 +11,7 @@ const PAGES: Record<string, FakeState> = {
   email: { url: MS, title: 'Sign in', shows: ['loginfmt', 'passwd', '#idSIButton9'], click: [['#idSIButton9', (f) => (f.email ? 'password' : undefined)]] },
   emailPasswordless: { url: MS, title: 'Sign in', shows: ['loginfmt', '#idSIButton9'], click: [['#idSIButton9', () => 'approve']] },
   emailKeepsBox: { url: MS, title: 'Sign in', shows: ['loginfmt', 'passwd', '#idSIButton9'], click: [['#idSIButton9', () => 'passwordWithEmail']] },
-  approve: { url: MS, title: 'Approve sign in request', shows: ['Approve sign.in request', '#idA_PWD_SwitchToPassword'], click: [['#idA_PWD_SwitchToPassword', () => 'password']] },
+  approve: { url: MS, title: 'Approve sign in request', shows: ['Approve sign in request', '#idA_PWD_SwitchToPassword'], click: [['#idA_PWD_SwitchToPassword', () => 'password']] },
   password: { url: MS, title: 'Enter password', shows: ['passwd', '#idSIButton9'], click: [['#idSIButton9', (f) => (f.password === 'pw' ? 'passkey' : 'wrong')]] },
   // Microsoft's current design: the password page keeps a visible email box. An empty
   // password is refused on the page.
