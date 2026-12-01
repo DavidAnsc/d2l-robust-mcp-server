@@ -53,7 +53,7 @@ describe('createServer', () => {
     const c = await connected();
     const names = (await c.listTools()).tools.map((t) => t.name);
     expect(names).toContain('download_file');
-    expect(names).toHaveLength(28);
+    expect(names).toHaveLength(31);
   });
 
   it('can leave download_file out', async () => {

@@ -42,7 +42,7 @@ import {
   stripHtml,
 } from '../utils/marshal.js';
 import { courseIdParam, resolveCourseId, toJson } from './common.js';
-import { topicRef } from './refs.js';
+import { topicReadRef } from './refs.js';
 import { loadFile, ReadArgs, ReadFile } from './read.js';
 
 /** Files fetched at once. Low on purpose: the Pi, and the school's servers. */
@@ -268,7 +268,7 @@ export async function buildAssignmentBundle(args: BundleArgs): Promise<string> {
     if (includeFiles && related.length) {
       const sections = await mapLimit(related, CONCURRENCY, async (f) => {
         const s = await fileSection(
-          { source: 'topic', orgUnitId: course, topicId: f.topic.TopicId },
+          topicReadRef(course, f.topic),
           f.topic.LastModifiedDate ?? undefined,
           relatedChars
         );
@@ -344,7 +344,7 @@ async function discussionMentions(course: number, patterns: RegExp[]): Promise<s
 // ---------------------------------------------------------------------------------------------
 
 const KINDS = [
-  'file', 'page', 'link', 'video', 'audio', 'assignment', 'quiz', 'discussion', 'checklist', 'survey', 'external_tool', 'scorm', 'other',
+  'file', 'page', 'link', 'video', 'audio', 'assignment', 'quiz', 'discussion', 'checklist', 'survey', 'external_tool', 'scorm', 'google_drive', 'other',
 ] as const satisfies readonly TopicKind[];
 
 interface UnitArgs {
@@ -443,7 +443,7 @@ export async function buildUnitMaterials(args: UnitArgs): Promise<string> {
       const where = f.topic.Url ? ` Address: ${f.topic.Url}` : '';
       return `${heading}\n\n${desc}_This is ${NOT_READABLE[f.kind] ?? 'not readable here'}.${where}_`;
     }
-    const s = await fileSection({ source: 'topic', orgUnitId: course, topicId: f.topic.TopicId }, f.topic.LastModifiedDate ?? undefined, undefined);
+    const s = await fileSection(topicReadRef(course, f.topic), f.topic.LastModifiedDate ?? undefined, undefined);
     return `${heading}${s.title ? `\nFile: ${s.title}` : ''}\n\n${desc}${s.body}`;
   });
 
@@ -476,7 +476,7 @@ export function itemSummary(course: number, f: FlatTopic, extra: Record<string, 
     lastModified: formatDate(f.topic.LastModifiedDate),
     description: stripHtml(f.topic.Description?.Text || f.topic.Description?.Html) || null,
     ...extra,
-    read: readable ? topicRef(course, f.topic.TopicId) : undefined,
+    read: readable ? topicReadRef(course, f.topic) : undefined,
     url: !readable ? f.topic.Url || null : null,
     note: !readable ? NOT_READABLE[f.kind] ?? null : null,
     assignmentId: f.kind === 'assignment' ? f.topic.ToolItemId ?? null : null,

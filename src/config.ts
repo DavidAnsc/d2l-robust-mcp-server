@@ -112,6 +112,14 @@ export function loginCredentials(env: NodeJS.ProcessEnv = process.env): LoginCre
   return { username, password };
 }
 
+/**
+ * The school Google account to sign Google Drive into: D2L_GOOGLE_EMAIL, else D2L_USERNAME
+ * (school emails are usually the same for Microsoft and Google). Undefined when neither is set.
+ */
+export function googleEmail(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return env.D2L_GOOGLE_EMAIL?.trim() || env.D2L_USERNAME?.trim() || undefined;
+}
+
 function envFlag(name: string): boolean | undefined {
   const v = process.env[name]?.toLowerCase();
   if (v === 'true' || v === '1') return true;

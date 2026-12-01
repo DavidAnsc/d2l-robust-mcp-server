@@ -19,6 +19,40 @@ export class SessionExpiredError extends Error {
   }
 }
 
+export const GOOGLE_SIGN_IN_MESSAGE =
+  'Not signed in to the school Google account, and automatic sign-in could not run. Set D2L_USERNAME and ' +
+  'D2L_PASSWORD (the school login) so the server signs in by itself, or run `d2l-mcp-auth --google` once.';
+
+/**
+ * Thrown when Google Drive needs a sign-in that can't happen now. A SessionExpiredError,
+ * so batch reads stop on it the same way, but reported with its own prefix.
+ */
+export class GoogleSignInNeededError extends SessionExpiredError {
+  /** Google turned the browser away ("may not be secure"): a visible window may still work. */
+  readonly browserRefused: boolean;
+  constructor(message: string = GOOGLE_SIGN_IN_MESSAGE, options: { browserRefused?: boolean } = {}) {
+    super(message);
+    this.name = 'GoogleSignInNeededError';
+    this.browserRefused = options.browserRefused ?? false;
+  }
+}
+
+let googleState: SessionState = 'unknown';
+let googleLastSuccessAt: number | null = null;
+
+export function markGoogleSignedIn(): void {
+  googleState = 'valid';
+  googleLastSuccessAt = Date.now();
+}
+
+export function markGoogleSignedOut(): void {
+  googleState = 'expired';
+}
+
+export function getGoogleStatus(): { state: SessionState; lastSuccessAt: string | null } {
+  return { state: googleState, lastSuccessAt: googleLastSuccessAt === null ? null : new Date(googleLastSuccessAt).toISOString() };
+}
+
 export type SessionState = 'unknown' | 'valid' | 'expired';
 
 export interface SessionStatus {
@@ -83,6 +117,8 @@ export function getSessionStatus(): SessionStatus {
 
 /** Test helper. */
 export function resetSessionStatus(): void {
+  googleState = 'unknown';
+  googleLastSuccessAt = null;
   state = 'unknown';
   lastSuccessAt = null;
   lastFailureAt = null;

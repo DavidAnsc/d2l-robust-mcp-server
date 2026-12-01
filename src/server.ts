@@ -14,7 +14,8 @@ import { readTools, ToolContent } from './tools/read.js';
 import { studyTools } from './tools/study.js';
 import { courseworkTools } from './tools/coursework.js';
 import { acrossTools } from './tools/across.js';
-import { SessionExpiredError } from './session.js';
+import { driveTools } from './tools/drive.js';
+import { GoogleSignInNeededError, SessionExpiredError } from './session.js';
 import { registerPrompts, registerResources } from './prompts.js';
 
 const pkg = createRequire(import.meta.url)('../package.json') as { version: string };
@@ -46,6 +47,7 @@ const readOnlyTools: Record<string, ToolDef> = {
   ...studyTools,
   ...courseworkTools,
   ...acrossTools,
+  ...driveTools,
 };
 
 /** First line of an error, without terminal colour codes (Playwright adds a call log and ANSI codes). */
@@ -59,6 +61,9 @@ export function cleanMessage(message: string): string {
  * An expired session gets a fixed prefix so a scheduled task can detect it.
  */
 export function errorResult(error: unknown): CallToolResult {
+  if (error instanceof GoogleSignInNeededError) {
+    return { isError: true, content: [{ type: 'text', text: `GOOGLE_SIGN_IN_NEEDED: ${error.message}` }] };
+  }
   if (error instanceof SessionExpiredError) {
     return { isError: true, content: [{ type: 'text', text: `SESSION_EXPIRED: ${error.message}` }] };
   }
@@ -84,6 +89,7 @@ How the tools fit together:
 - Find: get_active_courses (this term) gives orgUnitIds. get_course_content or list_unit_items show what a course or unit holds; get_assignments, get_announcements, get_quizzes, get_discussions list those areas; search_course finds where something is mentioned; whats_new shows recent changes across courses.
 - Read: anything with text carries a "read" ref. Pass refs to read_files (up to 20 per call) or read_file (one file, long ones in parts, or asImages=true for pictures of slides and pages). Read what is relevant rather than everything.
 - Assignment guides: get_assignment (instructions, rubric, weight, attachments) + find_related (content and announcements about it) + get_assignment_submissions (feedback).
+- Google Drive: course items that link to Google Docs/Sheets/Slides/Drive files have read refs with source "google_drive"; read them like any file. list_drive_folder lists a Drive folder; search_drive searches the user's school Drive. Google sign-in is automatic; if a call fails with GOOGLE_SIGN_IN_NEEDED, call google_sign_in once, then retry.
 - Study guides: list_unit_items for the units, then read_files on the lecture slides, notes and worksheets; get_course_overview and get_quizzes for what a test covers.
 Parts of the API can be off for students at some schools; tools then say "not available to students at this school" and carry on. If a tool fails with SESSION_EXPIRED, times out or returns nothing, call sign_in_again before giving up: on "signed_in" retry the failed call; on "in_progress" call sign_in_again again. Only if sign_in_again itself fails with SESSION_EXPIRED must the user log in again (d2l-mcp-auth); pass on its message.`;
 

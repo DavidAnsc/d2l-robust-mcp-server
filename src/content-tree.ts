@@ -2,6 +2,7 @@
  * Working with a course's content outline (the table of contents): finding modules, walking
  * them, and telling what each topic is (a file, a web page, a link, a quiz, an external tool…).
  */
+import { isDriveUrl } from './drive-url.js';
 import { client } from './client.js';
 import { stripHtml } from './utils/marshal.js';
 
@@ -48,10 +49,11 @@ export type TopicKind =
   | 'survey'
   | 'external_tool'
   | 'scorm'
+  | 'google_drive'
   | 'other';
 
 /** Kinds whose text read_file can usually get. */
-export const READABLE_KINDS: ReadonlySet<TopicKind> = new Set(['file', 'page', 'scorm']);
+export const READABLE_KINDS: ReadonlySet<TopicKind> = new Set(['file', 'page', 'scorm', 'google_drive']);
 
 const VIDEO = /\.(mp4|m4v|mov|webm|avi|mkv|wmv)$/i;
 const AUDIO = /\.(mp3|m4a|wav|ogg|aac|flac)$/i;
@@ -59,6 +61,7 @@ const PAGE = /\.(html?|xhtml)$/i;
 
 /** What a topic is, from its URL first (most reliable across schools), then its activity type. */
 export function classifyTopic(t: RawTocTopic): TopicKind {
+  if (isDriveUrl(t.Url)) return 'google_drive';
   const url = (t.Url || '').toLowerCase();
   const path = url.split('?')[0];
   if (/\/dropbox\/|type=dropbox/.test(url)) return 'assignment';

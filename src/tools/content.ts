@@ -3,7 +3,7 @@ import { client } from '../client.js';
 import { courseIdParam, resolveCourseId, toJson } from './common.js';
 import { marshalTopic, RawTopic, removeEmpty, formatDate } from '../utils/marshal.js';
 import { classifyTopic, findModuleById, getToc, moduleDescription, READABLE_KINDS, RawTocModule, RawTocTopic, walkModule } from '../content-tree.js';
-import { topicRef } from './refs.js';
+import { topicReadRef } from './refs.js';
 
 /** A topic as the content tools show it: what it is, and when it last changed. */
 function topicSummary(course: number, t: RawTocTopic) {
@@ -15,7 +15,7 @@ function topicSummary(course: number, t: RawTocTopic) {
     url: t.Url || null,
     lastModified: formatDate(t.LastModifiedDate),
     assignmentId: kind === 'assignment' ? t.ToolItemId ?? null : null,
-    read: READABLE_KINDS.has(kind) ? topicRef(course, t.TopicId) : undefined,
+    read: READABLE_KINDS.has(kind) ? topicReadRef(course, t) : undefined,
   });
 }
 

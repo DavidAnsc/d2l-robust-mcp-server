@@ -180,6 +180,14 @@ units, hourly keep-alive, expiry notifications, re-login with `--push`), see
 | `get_session_status` | Whether the saved login still works |
 | `sign_in_again` | Signs in again now (with [automatic login](#automatic-login) if set up), waiting at most 40 s so the client doesn't give up; if sign-in takes longer it carries on in the background and the next call joins it |
 
+**Google Drive (school account)** — see [Google Drive](#google-drive-school-account)
+
+| Tool | What it returns |
+| --- | --- |
+| `list_drive_folder` | The files and subfolders in a Drive folder link, each with a `read` ref |
+| `search_drive` | Files in your school Drive (yours and shared with you) matching some words, with `read` refs |
+| `google_sign_in` | Signs in to the school Google account now; same 40 s wait-then-continue behaviour as `sign_in_again` |
+
 A `read` ref is exactly the arguments `read_file` and `read_files` take, e.g.
 `{"source":"topic","orgUnitId":12345,"topicId":678}`, so the agent can copy it from any
 listing. Long results (files, searches, posts, what's new) come in parts: each reply says which
@@ -303,6 +311,37 @@ Your password sits in plain text wherever you put it, and it unlocks your whole 
 account, not just Brightspace. Keep that file owner-only (`chmod 600`), and check your
 school allows automated sign-in.
 
+### Google Drive (school account)
+
+Teachers often link Google Docs, Slides, Sheets and Drive folders from D2L. The server reads
+those with your **school** Google account, through the same saved browser session as D2L (no
+Google Cloud project or API key):
+
+- Course items that link to Google Drive get the kind `google_drive` and a `read` ref
+  `{"source":"google_drive","url":"…"}`, so `read_files`, `list_unit_items`, `search_course`
+  and the study tools read them like any file. Docs come as Word, Sheets as Excel, Slides as
+  PowerPoint (or PDF with `asImages`), other files as they are.
+- Drive links inside D2L pages are listed under the page's text, ready to read.
+- `list_drive_folder` and `search_drive` reach the rest of your school Drive. Search works by
+  reading Drive's own web page, so it is the part most likely to need a fix if Google changes it.
+
+**Signing in is automatic.** With [automatic login](#automatic-login) set up, the server types
+`D2L_GOOGLE_EMAIL` (default: `D2L_USERNAME`) on Google's sign-in page; Google hands over to the
+school's Microsoft page, which is filled in with the same password. It first tries in the
+background. Google refuses some background browsers ("This browser or app may not be secure");
+when that happens and there is a screen, it does the same sign-in in a window, still filling
+everything in itself. On a machine without a screen (a Raspberry Pi), sign in once on your
+laptop and send it over: the Google sign-in travels with `d2l-mcp-auth --export` / `--push`.
+
+```bash
+d2l-mcp-auth --google   # sign in to Google now (a window opens and fills itself in)
+d2l-mcp-auth --status   # also reports whether Google is signed in
+```
+
+Google's sign-in lasts much longer than D2L's, and reading files only uses the saved cookies,
+so after the first sign-in it rarely needs to happen again. It stops with a
+`GOOGLE_SIGN_IN_NEEDED:` message when Google asks for two-step verification or rejects the login.
+
 ### Cookies kept between runs
 
 Brightspace's login cookies are often *session cookies*, which the browser deletes when it
@@ -319,6 +358,7 @@ closes. So the login also keeps a copy of its cookies in `~/.d2l-session/d2l-mcp
 | `D2L_SESSION_PATH` | `~/.d2l-session` | Where the browser login is stored |
 | `D2L_USERNAME` | none | School (Microsoft) account for [automatic login](#automatic-login) |
 | `D2L_PASSWORD` / `D2L_PASSWORD_FILE` | none | Its password, or a file holding only the password |
+| `D2L_GOOGLE_EMAIL` | `D2L_USERNAME` | School Google account for [Google Drive](#google-drive-school-account), if different |
 | `D2L_HEADLESS` | `true` on Linux without a display and in HTTP mode | Never open a login window |
 | `D2L_DOWNLOAD_DIR` | none | If set, `download_file` only writes inside this folder |
 | `D2L_TRANSPORT` | `stdio` | `http` is the same as `--http` |
