@@ -7,7 +7,8 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Playwright's browser download does not support newer Ubuntu releases yet.
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     strategy:
