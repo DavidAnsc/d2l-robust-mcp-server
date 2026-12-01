@@ -85,7 +85,7 @@ How the tools fit together:
 - Read: anything with text carries a "read" ref. Pass refs to read_files (up to 20 per call) or read_file (one file, long ones in parts, or asImages=true for pictures of slides and pages). Read what is relevant rather than everything.
 - Assignment guides: get_assignment (instructions, rubric, weight, attachments) + find_related (content and announcements about it) + get_assignment_submissions (feedback).
 - Study guides: list_unit_items for the units, then read_files on the lecture slides, notes and worksheets; get_course_overview and get_quizzes for what a test covers.
-Parts of the API can be off for students at some schools; tools then say "not available to students at this school" and carry on. An error starting SESSION_EXPIRED means the user must log in again (d2l-mcp-auth).`;
+Parts of the API can be off for students at some schools; tools then say "not available to students at this school" and carry on. If a tool fails with SESSION_EXPIRED, times out or returns nothing, call sign_in_again before giving up: on "signed_in" retry the failed call; on "in_progress" call sign_in_again again. Only if sign_in_again itself fails with SESSION_EXPIRED must the user log in again (d2l-mcp-auth); pass on its message.`;
 
 export function createServer(options: ServerOptions = {}): McpServer {
   const server = new McpServer({ name: 'd2l-brightspace', version: VERSION }, { instructions: INSTRUCTIONS });

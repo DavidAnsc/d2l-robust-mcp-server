@@ -24,6 +24,7 @@ const TIMEOUTS = {
   ssoRedirect: { unattended: 15_000, interactive: 60_000 },
   passwordLogin: 60_000,
   tokenCapture: { unattended: 10_000, interactive: 120_000 },
+  tokenAfterSignIn: 30_000,
   manualLogin: 120_000,
 };
 
@@ -104,15 +105,20 @@ async function captureToken(context: BrowserContext, unattended: boolean): Promi
   try {
     await page.goto(`${d2lBaseUrl()}/d2l/home`, { waitUntil: 'networkidle' });
 
+    let signedInJustNow = false;
     if (isLoginPage(page.url())) {
       if (await tryAutoLogin(page, loginCredentials(), { sso: TIMEOUTS.ssoRedirect[mode], password: TIMEOUTS.passwordLogin })) {
-        await page.waitForLoadState('networkidle');
+        signedInJustNow = true;
+        // Sign-in can land on a page that makes no API calls; load home again so one carries a token.
+        if (!token) await page.goto(`${d2lBaseUrl()}/d2l/home`, { waitUntil: 'networkidle' });
       } else if (unattended) {
         return null;
       }
     }
 
-    const deadline = Date.now() + TIMEOUTS.tokenCapture[mode];
+    // Right after a sign-in the session is known good, so allow longer than a routine refresh.
+    const wait = signedInJustNow ? Math.max(TIMEOUTS.tokenCapture[mode], TIMEOUTS.tokenAfterSignIn) : TIMEOUTS.tokenCapture[mode];
+    const deadline = Date.now() + wait;
     while (!token && Date.now() < deadline) {
       if (isLoginPage(page.url())) {
         if (unattended) return null;
@@ -173,6 +179,28 @@ export async function getToken(): Promise<string> {
     inFlight = null;
   });
   return inFlight;
+}
+
+/**
+ * Get a fresh token now (signing in again if the session has ended), but wait at most
+ * `waitMs`. MCP clients give up on a tool call after a while, so a long sign-in carries on
+ * in the background and the caller is told to ask again; asking again joins that same
+ * attempt rather than starting another browser. Rejects with the sign-in's own error
+ * (two-step verification, wrong password...) when it fails within `waitMs`.
+ */
+export async function signInAgain(waitMs: number): Promise<'signed_in' | 'in_progress'> {
+  if (!inFlight) clearTokenCache();
+  const attempt = getToken();
+  attempt.catch(() => undefined); // if we stop waiting, a later failure must not go unhandled
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<'in_progress'>((resolve) => {
+    timer = setTimeout(() => resolve('in_progress'), waitMs);
+  });
+  try {
+    return await Promise.race([attempt.then(() => 'signed_in' as const), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function clearTokenCache(): void {

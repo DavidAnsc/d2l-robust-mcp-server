@@ -178,6 +178,7 @@ units, hourly keep-alive, expiry notifications, re-login with `--push`), see
 | --- | --- |
 | `download_file` | Saves a course file to disk (stdio only by default) and returns its text |
 | `get_session_status` | Whether the saved login still works |
+| `sign_in_again` | Signs in again now (with [automatic login](#automatic-login) if set up), waiting at most 40 s so the client doesn't give up; if sign-in takes longer it carries on in the background and the next call joins it |
 
 A `read` ref is exactly the arguments `read_file` and `read_files` take, e.g.
 `{"source":"topic","orgUnitId":12345,"topicId":678}`, so the agent can copy it from any
@@ -264,6 +265,9 @@ API tokens last about an hour and are refreshed from the saved session automatic
 session itself ends after a period of inactivity that your school sets (often around a day).
 When it has ended:
 
+- with [automatic login](#automatic-login) set up, the server signs in again by itself. If
+  that takes longer than the client waits for a tool, Claude is told to call `sign_in_again`
+  and then retry, so you don't have to restart anything;
 - with a screen (stdio on a desktop), a login window opens;
 - without one, tools fail with a message starting `SESSION_EXPIRED:` that says to run
   `d2l-mcp-auth`.
