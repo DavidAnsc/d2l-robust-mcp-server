@@ -293,8 +293,25 @@ const GOOGLE = {
   blocked: ':text-matches("browser or app may not be secure|Couldn.t sign you in", "i"):visible',
   twoStep: ':text-matches("2-Step Verification|Verify it.s you|Check your phone", "i"):visible',
   /** "Continue" / "I understand" pages shown on a first sign-in to a school account. */
-  speedbump: 'button:text-matches("^(Continue|I understand|Accept)$", "i"):visible, input[type="submit"][value="I understand"]:visible',
 };
+
+/**
+ * The Continue / I understand / Accept button on Google's confirm-only pages. Google puts the
+ * word in a <span> inside the button, which `button:text-matches()` does not see, so match the
+ * button's whole text instead.
+ */
+function speedbumpButton(page: Page) {
+  return page
+    .locator(':is(button, [role="button"]):visible')
+    .filter({ hasText: /^\s*(Continue|I understand|Accept)\s*$/i })
+    .or(page.locator('input[type="submit"]:is([value="Continue" i], [value="I understand" i], [value="Accept" i]):visible'))
+    .first();
+}
+
+/** A Google page that only asks to confirm something (accounts.google.com/speedbump/...). */
+export function isGoogleSpeedbump(url: string): boolean {
+  return /^https:\/\/accounts\.google\.com\/(v3\/)?speedbump\//.test(url);
+}
 
 export function isGoogleLogin(url: string): boolean {
   return /^https:\/\/accounts\.google\.com\//.test(url);
@@ -392,6 +409,15 @@ export async function tryGoogleLogin(page: Page, credentials: LoginCredentials, 
         { browserRefused: true }
       );
     }
+    // Google's /speedbump/ pages only ask to confirm, e.g. samlconfirmaccount: "Verify it's
+    // you ... you're signing in through your school" with a Continue button. Their title reads
+    // like two-step verification but they need one click, so click before checking for that.
+    if (isGoogleSpeedbump(url) && (await speedbumpButton(page).isVisible().catch(() => false))) {
+      await speedbumpButton(page).click();
+      note(`${pageLabel(url)} (clicked Continue)`);
+      await page.waitForTimeout(1000);
+      continue;
+    }
     if (await visible(page, GOOGLE.twoStep)) {
       stop('Google asked for two-step verification, which automatic sign-in cannot do. Run `d2l-mcp-auth --google` to sign in yourself once.' + where());
     }
@@ -414,8 +440,8 @@ export async function tryGoogleLogin(page: Page, credentials: LoginCredentials, 
     } else if (!sentPassword && (await visible(page, GOOGLE.password))) {
       await fillAndSubmit(page, GOOGLE.password, credentials.password, GOOGLE.next, 'google');
       sentPassword = true;
-    } else if (await visible(page, GOOGLE.speedbump)) {
-      await page.locator(GOOGLE.speedbump).first().click();
+    } else if (await speedbumpButton(page).isVisible().catch(() => false)) {
+      await speedbumpButton(page).click();
     }
     await page.waitForTimeout(1000);
   }

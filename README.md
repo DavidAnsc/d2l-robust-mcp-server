@@ -343,7 +343,8 @@ d2l-mcp-auth --status   # also reports whether Google is signed in
 ```
 
 Google's sign-in lasts much longer than D2L's, and reading files only uses the saved cookies,
-so after the first sign-in it rarely needs to happen again. It stops with a
+so after the first sign-in it rarely needs to happen again. It clicks Continue on Google's
+confirm-only pages (such as "Verify it's you" before your school's sign-in). It stops with a
 `GOOGLE_SIGN_IN_NEEDED:` message when Google asks for two-step verification or rejects the login;
 the message lists the pages it went through. In a window (`d2l-mcp-auth --google`), if the
 automatic steps get stuck the window stays open so you can finish by hand. Set
