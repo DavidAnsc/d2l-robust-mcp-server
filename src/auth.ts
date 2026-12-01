@@ -22,7 +22,7 @@ const TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 /** How long to wait for each step, depending on whether a person may be logging in. */
 const TIMEOUTS = {
   ssoRedirect: { unattended: 15_000, interactive: 60_000 },
-  passwordLogin: 60_000,
+  passwordLogin: 90_000,
   tokenCapture: { unattended: 10_000, interactive: 120_000 },
   tokenAfterSignIn: 30_000,
   manualLogin: 120_000,

@@ -31,6 +31,23 @@ const MS = {
   twoStep:
     'input[name="otc"]:visible, #idDiv_SAOTCS_Proofs:visible, #idRichContext_DisplaySign:visible, ' +
     ':text-matches("Approve sign.in request|Enter code|Verify your identity|More information required", "i"):visible',
+  /**
+   * Prompts that can be put off: "Sign in faster with a passkey", "Let's keep your account
+   * secure", security-info reminders. Microsoft shows these more and more between the password
+   * and "Stay signed in?".
+   */
+  skip:
+    '#btnAskLater:visible, ' +
+    ':is(a, button, input[type="button"], [role="button"]):text-matches("^\\s*(Skip for now|Skip setup|Ask later|Not now|Maybe later|Remind me later)", "i"):visible',
+  /** When Microsoft offers a phone approval or emailed code first, the way back to the password. */
+  usePassword:
+    '#idA_PWD_SwitchToPassword:visible, ' +
+    ':is(a, button, [role="button"], [role="link"]):text-matches("^\\s*Use (your|my|a) password", "i"):visible',
+  otherWays:
+    '#idA_PWD_SwitchToCredPicker:visible, #signInAnotherWay:visible, ' +
+    ':is(a, button, [role="button"], [role="link"]):text-matches("^\\s*(Other ways to sign in|Sign in another way|Sign-in options)", "i"):visible',
+  /** The page's title, to say in a message where sign-in got stuck. */
+  heading: '#loginHeader:visible, [data-testid="title"]:visible, [role="heading"]:visible, h1:visible',
 };
 
 export function isLoginPage(url: string): boolean {
@@ -123,23 +140,48 @@ async function fillAndSubmit(page: Page, selector: string, value: string, submit
 
 const visible = (page: Page, selector: string) => page.locator(selector).first().isVisible().catch(() => false);
 
+/** The title of the page showing, e.g. "Enter password", or ''. */
+async function heading(page: Page): Promise<string> {
+  const text = await page.locator(MS.heading).first().innerText({ timeout: 1000 }).catch(() => '');
+  return text.replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
 /**
  * Work through Microsoft's sign-in pages until we are back on D2L. Each pass looks at
  * which page is showing and does that page's one step.
  */
 async function microsoftLogin(page: Page, credentials: LoginCredentials, timeoutMs: number, service: Service = 'd2l'): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  const stop = (message: string): never => fail(message, service);
-  let sentEmail = false;
+  let sentEmail = 0; // when the email was sent (0: not yet)
+  let resentEmail = false;
   let sentPassword = false;
+  let triedOtherWays = false;
+  // What happened, so a failure says where it went wrong: "Enter password", "sent password", ...
+  const trail: string[] = [];
+  const note = (entry: string) => {
+    if (!entry || trail[trail.length - 1] === entry) return;
+    trail.push(entry);
+    if (process.env.D2L_DEBUG_LOGIN) console.error(`[microsoft sign-in] ${entry}`);
+  };
+  const where = () => (trail.length ? ` Steps: ${trail.slice(-8).join(' → ')}` : '');
+  const stop = (message: string): never => fail(message + where(), service);
+  const click = async (selector: string, what: string) => {
+    await page.locator(selector).first().click();
+    note(`clicked ${what}`);
+  };
+  const account = `[data-test-id=${JSON.stringify(credentials.username.toLowerCase())}]:visible, ` +
+    `[data-test-id=${JSON.stringify(credentials.username)}]:visible, ` +
+    `[role="button"]:has-text(${JSON.stringify(credentials.username)}):visible`;
 
   while (Date.now() < deadline) {
     const url = page.url();
     if (!isLoginPage(url)) return; // back on D2L
     if (!isMicrosoftLogin(url)) {
+      note(pageLabel(url));
       await page.waitForTimeout(500); // a redirect in between
       continue;
     }
+    note(`"${(await heading(page)) || pageLabel(url)}"`);
 
     const said = sentEmail || sentPassword ? await errorText(page) : '';
     if (said) {
@@ -149,27 +191,44 @@ async function microsoftLogin(page: Page, credentials: LoginCredentials, timeout
           'Fix them and restart; they will not be retried until then (to avoid locking the account).'
       );
     }
-    if (await visible(page, MS.twoStep)) {
-      stop('Microsoft asked for two-step verification, which automatic login cannot do. Run `d2l-mcp-auth` to log in yourself.');
-    }
 
     // Email before password: the email page also holds a password box (for browser
     // autofill) that counts as visible, so the password step is when the email box is gone.
     const emailShown = await visible(page, MS.email);
     if (await visible(page, MS.staySignedIn)) {
-      await page.locator(MS.submit).first().click(); // "Yes": keeps the Microsoft login for next time
+      await click(MS.submit, '"Yes"'); // keeps the Microsoft login for next time
+    } else if (await visible(page, MS.skip)) {
+      await click(MS.skip, '"Skip for now"');
+    } else if (!sentPassword && !emailShown && (await visible(page, MS.usePassword))) {
+      await click(MS.usePassword, '"Use your password"');
+    } else if (!sentPassword && !emailShown && !triedOtherWays && (await visible(page, MS.twoStep)) && (await visible(page, MS.otherWays))) {
+      // A phone approval offered first, before any password: ask for the password instead.
+      triedOtherWays = true;
+      await click(MS.otherWays, '"Other ways to sign in"');
+    } else if (await visible(page, MS.twoStep)) {
+      stop('Microsoft asked for two-step verification, which automatic login cannot do. Run `d2l-mcp-auth` to log in yourself.');
     } else if (emailShown && !sentEmail) {
       await fillAndSubmit(page, MS.email, credentials.username, MS.submit, service);
-      sentEmail = true;
+      sentEmail = Date.now();
+      note('sent email');
+    } else if (emailShown && !resentEmail && Date.now() - sentEmail > 10_000) {
+      // Still on the email page with no error: the click went nowhere. Press Next once more.
+      resentEmail = true;
+      await click(MS.submit, '"Next" again');
     } else if (!emailShown && !sentPassword && (await visible(page, MS.password))) {
       await fillAndSubmit(page, MS.password, credentials.password, MS.submit, service);
       sentPassword = true;
-    } else if (await visible(page, `[data-test-id="${credentials.username}"]`)) {
-      await page.locator(`[data-test-id="${credentials.username}"]`).first().click(); // "Pick an account"
+      note('sent password');
+    } else if (await visible(page, account)) {
+      await click(account, 'the account'); // "Pick an account"
     }
     await page.waitForTimeout(1000);
   }
-  stop(`Microsoft sign-in did not finish within ${Math.round(timeoutMs / 1000)}s (stuck at ${new URL(page.url()).host}). Run \`d2l-mcp-auth\` to log in yourself.`);
+  const now = (await heading(page)) || pageLabel(page.url());
+  stop(
+    `Microsoft sign-in did not finish within ${Math.round(timeoutMs / 1000)}s (stuck on "${now}" at ${new URL(page.url()).host}). ` +
+      'Run `d2l-mcp-auth` to log in yourself.'
+  );
 }
 
 /**

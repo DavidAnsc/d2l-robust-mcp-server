@@ -298,14 +298,18 @@ D2L_PASSWORD=your-password          # or D2L_PASSWORD_FILE=/path/to/file-with-ju
 ```
 
 It follows the Microsoft link on the login page, enters the email and password, answers
-"Stay signed in?" with Yes, and carries on. It stops with a `SESSION_EXPIRED:` message instead
+"Stay signed in?" with Yes, and carries on. On the way it skips prompts that can be put off
+("Sign in faster" passkey offers, "Skip for now" / "Ask later" security-info reminders), and when
+Microsoft offers a phone approval before the password it picks "Use your password" if the page
+offers it. It stops with a `SESSION_EXPIRED:` message instead
 when Microsoft:
 
 - rejects the email or password. It then won't try them again until the server restarts, so it
   can't lock your account by retrying;
 - asks for two-step verification (a code, or approving on your phone). Run `d2l-mcp-auth` and
   do that step yourself;
-- shows a page it doesn't recognise.
+- shows a page it doesn't recognise. The message names that page's title and the steps before
+  it (e.g. `stuck on "Verify your email"`); `D2L_DEBUG_LOGIN=1` prints each step as it goes.
 
 Your password sits in plain text wherever you put it, and it unlocks your whole school
 account, not just Brightspace. Keep that file owner-only (`chmod 600`), and check your
