@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { client } from '../client.js';
-import { getSessionStatus, SessionExpiredError } from '../session.js';
+import { getGoogleStatus, getSessionStatus, SessionExpiredError } from '../session.js';
 import { signInAgain } from '../auth.js';
 import { toJson } from './common.js';
 
@@ -15,11 +15,11 @@ export async function sessionStatusReport(check: boolean): Promise<Record<string
     } catch (error) {
       // SessionExpiredError has already updated the status; report anything else alongside it.
       if (!(error instanceof SessionExpiredError)) {
-        return { ...getSessionStatus(), checkError: error instanceof Error ? error.message : String(error) };
+        return { ...getSessionStatus(), google: getGoogleStatus(), checkError: error instanceof Error ? error.message : String(error) };
       }
     }
   }
-  return { ...getSessionStatus() };
+  return { ...getSessionStatus(), google: getGoogleStatus() };
 }
 
 export const sessionTools = {

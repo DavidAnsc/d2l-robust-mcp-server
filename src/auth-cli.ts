@@ -6,6 +6,7 @@
  *   d2l-mcp-auth --export <file>  Write the session's cookies to a JSON file.
  *   d2l-mcp-auth --import <file>  Load cookies from such a file into this machine's session.
  *   d2l-mcp-auth --status         Check headlessly whether the saved session still works.
+ *   d2l-mcp-auth --google         Sign the same session into the school Google account (for Drive).
  *   d2l-mcp-auth --push [url]     Log in here if needed, then send the login to a server
  *                                 running `d2l-mcp --http` (e.g. a Raspberry Pi at home).
  *
@@ -16,7 +17,8 @@
  */
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'fs';
 import { clearTokenCache, getToken, getTokenExpiry, importCookies, launchProfile } from './auth.js';
-import { d2lHost, isHeadlessOnly, loginCredentials, sessionPath } from './config.js';
+import { d2lHost, googleEmail, isHeadlessOnly, loginCredentials, sessionPath } from './config.js';
+import { ensureGoogleSignedIn, signInWithWindow } from './google.js';
 import { restoreCookies } from './saved-cookies.js';
 import { ExportFile, parseExportFile, SessionExpiredError, sessionEndpoint } from './session.js';
 
@@ -25,6 +27,7 @@ const USAGE = `Usage:
   d2l-mcp-auth --export <file>  Export session cookies to <file>
   d2l-mcp-auth --import <file>  Import session cookies from <file>
   d2l-mcp-auth --status         Check whether the saved session still works
+  d2l-mcp-auth --google         Sign in to the school Google account (for Google Drive)
   d2l-mcp-auth --push [url]     Send this machine's login to a d2l-mcp --http server
                                 (url defaults to D2L_PUSH_URL; token from D2L_HTTP_TOKEN)`;
 
@@ -130,6 +133,22 @@ async function importSession(file: string): Promise<void> {
   }
 }
 
+async function googleLogin(): Promise<void> {
+  const email = googleEmail();
+  if (isHeadlessOnly()) {
+    console.log(`Signing in to Google${email ? ` as ${email}` : ''} in the background...`);
+    await ensureGoogleSignedIn();
+  } else {
+    console.log(
+      loginCredentials()
+        ? `A browser window will open and sign in to Google as ${email} by itself (school email, then the Microsoft page).`
+        : 'A browser window will open. Sign in to your school Google account there.'
+    );
+    await signInWithWindow();
+  }
+  console.log('Signed in to Google. Drive files can now be read; the sign-in is saved with the D2L session (and included in --export/--push).');
+}
+
 async function status(): Promise<void> {
   process.env.D2L_HEADLESS = 'true';
   clearTokenCache();
@@ -144,6 +163,13 @@ async function status(): Promise<void> {
     }
     throw error;
   }
+  try {
+    await ensureGoogleSignedIn();
+    console.log('Google (Drive): signed in.');
+  } catch (error) {
+    // Google is optional: report it without failing the D2L check.
+    console.log(`Google (Drive): not signed in. ${error instanceof Error ? error.message : error}`);
+  }
 }
 
 async function main() {
@@ -151,6 +177,7 @@ async function main() {
   try {
     if (!cmd) return await login();
     if (cmd === '--status') return await status();
+    if (cmd === '--google') return await googleLogin();
     if (cmd === '--push') return await pushSession(arg);
     if ((cmd === '--export' || cmd === '--import') && arg) {
       return cmd === '--export' ? await exportSession(arg) : await importSession(arg);

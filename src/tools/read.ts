@@ -9,6 +9,9 @@ import { diskCacheGet, diskCachePut } from '../cache.js';
 import { mapLimit } from '../content-tree.js';
 import { SessionExpiredError } from '../session.js';
 import { readRefSchema } from './refs.js';
+import { fetchDriveFile } from '../google.js';
+import { findDriveLinks, isDriveUrl } from '../drive-url.js';
+import type { FetchPurpose } from '../drive-url.js';
 
 /** Text or image blocks, as an MCP tool result carries them. */
 export type ToolContent =
@@ -27,6 +30,7 @@ const SOURCES = [
   'announcement_attachment',
   'overview_attachment',
   'url',
+  'google_drive',
 ] as const;
 type Source = (typeof SOURCES)[number];
 
@@ -104,6 +108,7 @@ async function topicFile(orgUnitId: number, topicId: number): Promise<Downloaded
     if (!topic.Url) throw new Error(`Topic ${topicId} ("${topic.Title}") has no file or link.`);
     // A file kept on D2L but not served by the topic endpoint: fetch it with the browser session.
     if (topic.Url.startsWith('/content/')) return fetchWithSession(topic.Url);
+    if (isDriveUrl(topic.Url)) return fetchDriveFile(topic.Url);
     return `Topic "${topic.Title}" is a link, not a file: ${topic.Url}`;
   }
 }
@@ -117,9 +122,10 @@ async function currentUserId(): Promise<number> {
   return myUserId;
 }
 
-async function download(args: ReadArgs): Promise<DownloadedFile | string> {
+async function download(args: ReadArgs, purpose: FetchPurpose = 'text'): Promise<DownloadedFile | string> {
   const { source } = args;
   if (source === 'url') return fetchWithSession(need(args.url, 'url', source));
+  if (source === 'google_drive') return fetchDriveFile(need(args.url, 'url', source), purpose);
 
   const course = resolveCourseId(args.orgUnitId);
   switch (source) {
@@ -194,7 +200,7 @@ export async function loadFile(args: ReadArgs, options: LoadOptions = {}): Promi
     const hit = cacheGet(key);
     if (hit) return hit;
   }
-  const stamp = key ? await stampFor(args, options.stamp) : undefined;
+  const stamp = key && args.source !== 'google_drive' ? await stampFor(args, options.stamp) : undefined;
   if (key && stamp) {
     const hit = diskCacheGet(key, stamp);
     if (hit) {
@@ -205,12 +211,24 @@ export async function loadFile(args: ReadArgs, options: LoadOptions = {}): Promi
   const got = await download(args);
   if (typeof got === 'string') return got;
   const filename = got.filename || 'file';
-  const file: ReadFile = { filename, size: got.data.length, extracted: await extractFile(got.data, filename, got.contentType) };
+  const file: ReadFile = { filename, size: got.data.length, extracted: withDriveLinks(await extractFile(got.data, filename, got.contentType), got.data, args) };
   if (key) {
     cachePut(key, file);
     diskCachePut(key, stamp, file);
   }
   return file;
+}
+
+/**
+ * A D2L page's text loses its links. Teachers often link Google Docs and Drive folders from
+ * pages, so list those under the text, ready to read.
+ */
+export function withDriveLinks(extracted: Extracted, data: Buffer, args: Pick<ReadArgs, 'source'>): Extracted {
+  if (extracted.kind !== 'html' || args.source === 'google_drive') return extracted;
+  const links = findDriveLinks(data.toString('utf-8'));
+  if (!links.length) return extracted;
+  const list = links.map((url) => `- ${JSON.stringify({ source: 'google_drive', url })}`).join('\n');
+  return { ...extracted, text: `${extracted.text}\n\nGoogle Drive links on this page (read them with read_files):\n${list}` };
 }
 
 function describe(file: ReadFile): string {
@@ -222,7 +240,7 @@ function describe(file: ReadFile): string {
 
 /** Pictures of pages or slides, for diagrams, equations and scanned pages that text loses. */
 async function readAsImages(args: ReadArgs): Promise<ToolContent[]> {
-  const got = await download(args);
+  const got = await download(args, 'pictures');
   if (typeof got === 'string') return [{ type: 'text', text: got }];
   const filename = got.filename || 'file';
   const pages = parsePageRange(args.pages, MAX_PICTURES);
@@ -275,6 +293,7 @@ export async function readFile(args: ReadArgs): Promise<ToolContent[]> {
 async function keyFor(args: ReadArgs): Promise<string | null> {
   try {
     if (args.source === 'url') return args.url ? `url:${args.url}` : null;
+    if (args.source === 'google_drive') return args.url ? `gdrive:${args.url}` : null;
     const c = resolveCourseId(args.orgUnitId);
     switch (args.source) {
       case 'topic':
@@ -359,6 +378,7 @@ export const readTools = {
       `- announcement_attachment: announcementId + fileId (from get_announcements attachments)\n` +
       `- overview_attachment: the course overview/syllabus file (see get_course_overview)\n` +
       `- url: a /content/enforced/... path or https URL on the school's Brightspace host\n` +
+      `- google_drive: url of a Google Doc, Sheet, Slides, Drive file or folder (school Google account; signs in automatically)\n` +
       `Long files come in parts: the reply says which offset to pass to continue. ` +
       `Set asImages=true (with pages) to see slides or pages as pictures, which keeps diagrams and equations.`,
     schema: {
@@ -371,7 +391,7 @@ export const readTools = {
       entityId: id('For "feedback_file" on a group assignment: the entityId from get_assignment_submissions.'),
       entityType: z.enum(['user', 'group']).optional().describe('For "feedback_file": defaults to "user".'),
       announcementId: id('For source "announcement_attachment": the announcement id.'),
-      url: z.string().optional().describe('For source "url": a D2L path such as /content/enforced/12345-CS101/notes.pdf'),
+      url: z.string().optional().describe('For source "url": a D2L path such as /content/enforced/12345-CS101/notes.pdf. For "google_drive": the Google Docs/Drive link.'),
       offset: z.number().int().min(0).optional().describe('Character to start from, for reading a long file in parts. Default 0.'),
       maxChars: z
         .number()

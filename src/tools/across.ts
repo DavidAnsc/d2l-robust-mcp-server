@@ -22,7 +22,7 @@ import {
 import { courseIdParam, resolveCourseId, toJson } from './common.js';
 import { docKey, pagedDocument, pageParams } from './paged.js';
 import { loadFile } from './read.js';
-import { topicRef } from './refs.js';
+import { topicReadRef } from './refs.js';
 import { tolerant } from './tolerant.js';
 
 const DAY = 864e5;
@@ -243,7 +243,7 @@ async function buildSearch(args: SearchArgs): Promise<string> {
     const s = scoreText(text, terms);
     if (s) hits.push({ where, ids, score: s.score, snippet: snippet(text, s.at) });
   };
-  const topicIds = (f: FlatTopic) => ({ topicId: f.topic.TopicId, ...(READABLE_KINDS.has(f.kind) ? { read: topicRef(course, f.topic.TopicId) } : {}) });
+  const topicIds = (f: FlatTopic) => ({ topicId: f.topic.TopicId, ...(READABLE_KINDS.has(f.kind) ? { read: topicReadRef(course, f.topic) } : {}) });
 
   const [toc, assignments, news, quizzes] = await Promise.all([
     tolerant(() => getToc(course)),
@@ -268,7 +268,7 @@ async function buildSearch(args: SearchArgs): Promise<string> {
   if (args.includeFiles) {
     const readable = topics.filter((f) => READABLE_KINDS.has(f.kind));
     await mapLimit(readable, 2, async (f: FlatTopic) => {
-      const got = await tolerant(() => loadFile({ source: 'topic', orgUnitId: course, topicId: f.topic.TopicId }, { stamp: f.topic.LastModifiedDate ?? undefined, preferCache: true }));
+      const got = await tolerant(() => loadFile(topicReadRef(course, f.topic), { stamp: f.topic.LastModifiedDate ?? undefined, preferCache: true }));
       if (!got.value || typeof got.value === 'string') return;
       filesRead++;
       for (const s of sections(got.value.extracted.text)) {

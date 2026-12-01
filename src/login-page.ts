@@ -14,7 +14,7 @@
 import type { Page } from 'playwright';
 import { createHash } from 'crypto';
 import { d2lBaseUrl, LoginCredentials } from './config.js';
-import { markSessionExpired, SessionExpiredError } from './session.js';
+import { GoogleSignInNeededError, markGoogleSignedOut, markSessionExpired, SessionExpiredError } from './session.js';
 
 const SSO_BUTTON = 'button.d2l-button-sso-1, button:has-text("Student & Staff Login")';
 const SAML_LINK = /\/d2l\/lp\/auth\/saml\/initiate-login\?entityId=[^"'<>\s]+/;
@@ -57,7 +57,14 @@ export function resetRejectedCredentials(): void {
   rejected = null;
 }
 
-function fail(message: string): never {
+/** Which sign-in is under way: D2L's, or the school Google account's (for Drive). */
+export type Service = 'd2l' | 'google';
+
+function fail(message: string, service: Service = 'd2l'): never {
+  if (service === 'google') {
+    markGoogleSignedOut();
+    throw new GoogleSignInNeededError(message);
+  }
   markSessionExpired();
   throw new AutoLoginError(message);
 }
@@ -100,18 +107,18 @@ async function errorText(page: Page): Promise<string> {
  * setting itself up and clear a value typed too early, so wait for it, and check the value
  * stuck before submitting.
  */
-async function fillAndSubmit(page: Page, selector: string, value: string): Promise<void> {
+async function fillAndSubmit(page: Page, selector: string, value: string, submit = MS.submit, service: Service = 'd2l'): Promise<void> {
   await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
   const field = page.locator(selector).first();
   for (let attempt = 0; attempt < 5; attempt++) {
     await field.fill(value);
     await page.waitForTimeout(500);
     if ((await field.inputValue().catch(() => '')) === value) {
-      await page.locator(MS.submit).first().click();
+      await page.locator(submit).first().click();
       return;
     }
   }
-  fail('Could not type into the Microsoft sign-in page (it kept clearing the field). Run `d2l-mcp-auth` to log in yourself.');
+  fail('Could not type into the sign-in page (it kept clearing the field). Run `d2l-mcp-auth` to log in yourself.', service);
 }
 
 const visible = (page: Page, selector: string) => page.locator(selector).first().isVisible().catch(() => false);
@@ -120,8 +127,9 @@ const visible = (page: Page, selector: string) => page.locator(selector).first()
  * Work through Microsoft's sign-in pages until we are back on D2L. Each pass looks at
  * which page is showing and does that page's one step.
  */
-async function microsoftLogin(page: Page, credentials: LoginCredentials, timeoutMs: number): Promise<void> {
+async function microsoftLogin(page: Page, credentials: LoginCredentials, timeoutMs: number, service: Service = 'd2l'): Promise<void> {
   const deadline = Date.now() + timeoutMs;
+  const stop = (message: string): never => fail(message, service);
   let sentEmail = false;
   let sentPassword = false;
 
@@ -136,13 +144,13 @@ async function microsoftLogin(page: Page, credentials: LoginCredentials, timeout
     const said = sentEmail || sentPassword ? await errorText(page) : '';
     if (said) {
       rejected = fingerprint(credentials);
-      fail(
+      stop(
         `Microsoft did not accept D2L_USERNAME / D2L_PASSWORD: "${said}". ` +
           'Fix them and restart; they will not be retried until then (to avoid locking the account).'
       );
     }
     if (await visible(page, MS.twoStep)) {
-      fail('Microsoft asked for two-step verification, which automatic login cannot do. Run `d2l-mcp-auth` to log in yourself.');
+      stop('Microsoft asked for two-step verification, which automatic login cannot do. Run `d2l-mcp-auth` to log in yourself.');
     }
 
     // Email before password: the email page also holds a password box (for browser
@@ -151,17 +159,17 @@ async function microsoftLogin(page: Page, credentials: LoginCredentials, timeout
     if (await visible(page, MS.staySignedIn)) {
       await page.locator(MS.submit).first().click(); // "Yes": keeps the Microsoft login for next time
     } else if (emailShown && !sentEmail) {
-      await fillAndSubmit(page, MS.email, credentials.username);
+      await fillAndSubmit(page, MS.email, credentials.username, MS.submit, service);
       sentEmail = true;
     } else if (!emailShown && !sentPassword && (await visible(page, MS.password))) {
-      await fillAndSubmit(page, MS.password, credentials.password);
+      await fillAndSubmit(page, MS.password, credentials.password, MS.submit, service);
       sentPassword = true;
     } else if (await visible(page, `[data-test-id="${credentials.username}"]`)) {
       await page.locator(`[data-test-id="${credentials.username}"]`).first().click(); // "Pick an account"
     }
     await page.waitForTimeout(1000);
   }
-  fail(`Microsoft sign-in did not finish within ${Math.round(timeoutMs / 1000)}s (stuck at ${new URL(page.url()).host}). Run \`d2l-mcp-auth\` to log in yourself.`);
+  stop(`Microsoft sign-in did not finish within ${Math.round(timeoutMs / 1000)}s (stuck at ${new URL(page.url()).host}). Run \`d2l-mcp-auth\` to log in yourself.`);
 }
 
 /**
@@ -197,4 +205,116 @@ export async function tryAutoLogin(
   const ok = await tryMicrosoftLogin(page, credentials, timeouts.password);
   if (ok) console.error('D2L session had ended; signed in again as D2L_USERNAME.');
   return ok;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The school Google account (for Google Drive)
+// ---------------------------------------------------------------------------------------------
+
+// Google sign-in page (accounts.google.com).
+const GOOGLE = {
+  // The field is type="text" (id identifierId) on Google's current page, type="email" on older ones.
+  email: 'input#identifierId:visible, input[name="identifier"]:visible, input[type="email"]:visible',
+  password: 'input[name="Passwd"]:visible, input[type="password"]:not([aria-hidden="true"]):visible',
+  next: '#identifierNext:visible, #passwordNext:visible, button:has-text("Next"):visible',
+  error: '[aria-live="assertive"]:visible, .o6cuMc:visible, [jsname="B34EJ"]:visible',
+  /** Google refuses some automated browsers outright. */
+  blocked: ':text-matches("browser or app may not be secure|Couldn.t sign you in", "i"):visible',
+  twoStep: ':text-matches("2-Step Verification|Verify it.s you|Check your phone", "i"):visible',
+  /** "Continue" / "I understand" pages shown on a first sign-in to a school account. */
+  speedbump: 'button:text-matches("^(Continue|I understand|Accept)$", "i"):visible, input[type="submit"][value="I understand"]:visible',
+};
+
+export function isGoogleLogin(url: string): boolean {
+  return /^https:\/\/accounts\.google\.com\//.test(url);
+}
+
+/** Where to send a browser so Google asks it to sign in, then lands on Drive. */
+export function googleSignInUrl(email?: string): string {
+  const url = new URL('https://accounts.google.com/ServiceLogin');
+  url.searchParams.set('continue', 'https://drive.google.com/drive/my-drive');
+  url.searchParams.set('service', 'wise');
+  if (email) url.searchParams.set('Email', email);
+  return url.toString();
+}
+
+let rejectedGoogle: string | null = null;
+
+/**
+ * Sign the browser into the school Google account with no person: type the school email on
+ * Google's page, let Google hand over to the school's Microsoft sign-in, and fill that in with
+ * the same credentials (if Google asks for a password itself, it gets the same one).
+ * Returns once the page is on a Google page that is not a sign-in page. Throws
+ * GoogleSignInNeededError when it cannot finish (wrong password, two-step verification,
+ * Google refusing the browser).
+ */
+export async function tryGoogleLogin(page: Page, credentials: LoginCredentials, email: string, timeoutMs: number): Promise<void> {
+  const stop = (message: string): never => fail(message, 'google');
+  if (rejectedGoogle === fingerprint(credentials)) {
+    stop('The school sign-in already rejected these credentials since this server started, so they were not tried again (to avoid locking the account). Fix D2L_USERNAME / D2L_PASSWORD and restart.');
+  }
+  const deadline = Date.now() + timeoutMs;
+  let sentEmail = false;
+  let sentPassword = false;
+
+  if (!isGoogleLogin(page.url()) && !isMicrosoftLogin(page.url())) {
+    await page.goto(googleSignInUrl(email), { waitUntil: 'domcontentloaded' });
+  }
+
+  while (Date.now() < deadline) {
+    const url = page.url();
+    if (isMicrosoftLogin(url)) {
+      try {
+        await microsoftLogin(page, credentials, Math.max(5000, deadline - Date.now()), 'google');
+      } catch (error) {
+        if (error instanceof GoogleSignInNeededError && /did not accept/.test(error.message)) rejectedGoogle = fingerprint(credentials);
+        throw error;
+      }
+      continue;
+    }
+    if (!isGoogleLogin(url)) {
+      if (/^https:\/\/[^/]*\.google\.com\//.test(url)) return; // signed in, on Drive/Docs
+      await page.waitForTimeout(500); // a redirect in between (e.g. the school's own SSO pages)
+      continue;
+    }
+
+    if (/\/signin\/rejected/.test(url) || (await visible(page, GOOGLE.blocked))) {
+      markGoogleSignedOut();
+      throw new GoogleSignInNeededError(
+        'Google refused to sign in from this browser ("This browser or app may not be secure"). ' +
+          'Sign in once with a window: run `d2l-mcp-auth --google` (it fills everything in), with D2L_BROWSER_PATH set to a real Google Chrome if needed.',
+        { browserRefused: true }
+      );
+    }
+    if (await visible(page, GOOGLE.twoStep)) {
+      stop('Google asked for two-step verification, which automatic sign-in cannot do. Run `d2l-mcp-auth --google` to sign in yourself once.');
+    }
+    if (sentEmail || sentPassword) {
+      const said = (await page.locator(GOOGLE.error).allInnerTexts().catch(() => [] as string[])).map((t) => t.trim()).filter(Boolean).join(' ');
+      if (said) {
+        if (sentPassword) rejectedGoogle = fingerprint(credentials);
+        stop(`Google did not accept the sign-in: "${said}". Check D2L_GOOGLE_EMAIL / D2L_USERNAME and D2L_PASSWORD.`);
+      }
+    }
+
+    const chooser = page.locator(`[data-identifier="${email}"]`).first();
+    if (await chooser.isVisible().catch(() => false)) {
+      await chooser.click(); // "Choose an account"
+    } else if (!sentEmail && (await visible(page, GOOGLE.email))) {
+      await fillAndSubmit(page, GOOGLE.email, email, GOOGLE.next, 'google');
+      sentEmail = true;
+    } else if (!sentPassword && (await visible(page, GOOGLE.password))) {
+      await fillAndSubmit(page, GOOGLE.password, credentials.password, GOOGLE.next, 'google');
+      sentPassword = true;
+    } else if (await visible(page, GOOGLE.speedbump)) {
+      await page.locator(GOOGLE.speedbump).first().click();
+    }
+    await page.waitForTimeout(1000);
+  }
+  stop(`Google sign-in did not finish within ${Math.round(timeoutMs / 1000)}s (stuck at ${new URL(page.url()).host}).`);
+}
+
+/** For tests. */
+export function resetRejectedGoogle(): void {
+  rejectedGoogle = null;
 }
