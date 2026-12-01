@@ -4,9 +4,15 @@ vi.mock('../../src/client.js', () => ({
   client: { whoami: vi.fn() },
 }));
 
+vi.mock('../../src/auth.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/auth.js')>()),
+  signInAgain: vi.fn(),
+}));
+
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { client as d2l } from '../../src/client.js';
+import { signInAgain } from '../../src/auth.js';
 import { createServer, errorResult } from '../../src/server.js';
 import { markSessionExpired, resetSessionStatus, SessionExpiredError } from '../../src/session.js';
 
@@ -47,7 +53,7 @@ describe('createServer', () => {
     const c = await connected();
     const names = (await c.listTools()).tools.map((t) => t.name);
     expect(names).toContain('download_file');
-    expect(names).toHaveLength(27);
+    expect(names).toHaveLength(28);
   });
 
   it('can leave download_file out', async () => {
@@ -69,6 +75,29 @@ describe('createServer', () => {
     const c = await connected();
     await c.callTool({ name: 'get_session_status', arguments: { check: true } });
     expect(d2l.whoami).toHaveBeenCalledTimes(1);
+  });
+
+  it('sign_in_again says to retry once signed in', async () => {
+    vi.mocked(signInAgain).mockResolvedValue('signed_in');
+    const c = await connected();
+    const r = await c.callTool({ name: 'sign_in_again', arguments: {} });
+    expect(JSON.parse(textOf(r as never)).result).toBe('signed_in');
+    expect(signInAgain).toHaveBeenCalledWith(40_000);
+  });
+
+  it('sign_in_again says to call again while sign-in is still running', async () => {
+    vi.mocked(signInAgain).mockResolvedValue('in_progress');
+    const c = await connected();
+    const r = await c.callTool({ name: 'sign_in_again', arguments: {} });
+    expect(JSON.parse(textOf(r as never))).toMatchObject({ result: 'in_progress', next: expect.stringMatching(/again/) });
+  });
+
+  it('sign_in_again passes on why it could not sign in', async () => {
+    vi.mocked(signInAgain).mockRejectedValue(new SessionExpiredError('Microsoft asked for two-step verification.'));
+    const c = await connected();
+    const r = await c.callTool({ name: 'sign_in_again', arguments: {} });
+    expect(r.isError).toBe(true);
+    expect(textOf(r as never)).toBe('SESSION_EXPIRED: Microsoft asked for two-step verification.');
   });
 
   it('get_session_status includes non-auth check errors', async () => {
