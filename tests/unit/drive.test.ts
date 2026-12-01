@@ -12,7 +12,7 @@ import {
 } from '../../src/drive-url.js';
 import { classifyTopic } from '../../src/content-tree.js';
 import { topicReadRef } from '../../src/tools/refs.js';
-import { googleSignInUrl, isGoogleLogin, isLoginPage, isMicrosoftLogin } from '../../src/login-page.js';
+import { googleSignInUrl, isGoogleLogin, isLoginPage, isMicrosoftLogin, isSignedInGooglePage, pageLabel } from '../../src/login-page.js';
 import { googleEmail } from '../../src/config.js';
 
 const ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz012345';
@@ -124,6 +124,19 @@ describe('Google sign-in pages', () => {
     expect(isGoogleLogin('https://docs.google.com/document/d/x/edit')).toBe(false);
     expect(isMicrosoftLogin('https://accounts.google.com/ServiceLogin')).toBe(false);
     expect(isLoginPage('https://accounts.google.com/v3/signin/identifier')).toBe(false);
+  });
+
+  it('counts only Drive/Docs as signed in, not the hand-over pages to the school sign-in', () => {
+    expect(isSignedInGooglePage('https://drive.google.com/drive/my-drive')).toBe(true);
+    expect(isSignedInGooglePage('https://docs.google.com/document/d/x/edit')).toBe(true);
+    expect(isSignedInGooglePage('https://www.google.com/a/wcdsb.ca/ServiceLogin?service=wise')).toBe(false);
+    expect(isSignedInGooglePage('https://accounts.google.com/samlredirect?x=1')).toBe(false);
+    expect(isSignedInGooglePage('https://accounts.google.com/v3/signin/identifier')).toBe(false);
+    expect(isSignedInGooglePage('https://drive.google.com/ServiceLogin?x')).toBe(false);
+  });
+
+  it('labels pages without their query strings', () => {
+    expect(pageLabel('https://login.microsoftonline.com/abc/saml2?SAMLRequest=secret')).toBe('login.microsoftonline.com/abc/saml2');
   });
 
   it('builds a sign-in URL that returns to Drive with the email filled in', () => {

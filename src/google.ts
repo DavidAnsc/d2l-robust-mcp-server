@@ -16,7 +16,7 @@ import { launchProfile, withProfile } from './auth.js';
 import type { DownloadedFile } from './client.js';
 import { googleEmail, isHeadlessOnly, loginCredentials, maxFileBytes, sessionPath } from './config.js';
 import { DriveEntry, DriveRef, exportUrl, FetchPurpose, parseDriveUrl, parseFolderView, parseSearchResponse, viewUrl } from './drive-url.js';
-import { googleSignInUrl, isGoogleLogin, isMicrosoftLogin, tryGoogleLogin } from './login-page.js';
+import { googleSignInUrl, isGoogleLogin, isMicrosoftLogin, isSignedInGooglePage, tryGoogleLogin } from './login-page.js';
 import { restoreCookies, saveCookies } from './saved-cookies.js';
 import { GoogleSignInNeededError, markGoogleSignedIn, markGoogleSignedOut } from './session.js';
 import { filenameFromHeaders } from './tools/files.js';
@@ -72,12 +72,24 @@ async function signIn(context: BrowserContext, options: { visible?: boolean } = 
     }
     await context.close().catch(() => undefined);
     const windowed = await openProfile(false);
+    const page = await windowed.newPage();
     try {
-      await autoSignIn(windowed);
+      await tryGoogleLogin(page, credentials, email, AUTO_SIGN_IN_MS);
+      console.error(`Signed in to Google Drive as ${email}.`);
     } catch (error) {
-      await windowed.close().catch(() => undefined);
-      throw error;
+      // There is a window and maybe a person: rather than closing it, let them finish.
+      console.error(
+        `Automatic Google sign-in got stuck: ${error instanceof Error ? error.message : error}\n` +
+          `Finish signing in in the browser window; waiting up to ${MANUAL_SIGN_IN_MS / 60_000} minutes...`
+      );
+      try {
+        await page.waitForURL((url) => isSignedInGooglePage(url.toString()), { timeout: MANUAL_SIGN_IN_MS });
+      } catch {
+        await windowed.close().catch(() => undefined);
+        throw error;
+      }
     }
+    await page.close().catch(() => undefined);
     return windowed;
   }
   if (isHeadlessOnly()) {
@@ -90,7 +102,7 @@ async function signIn(context: BrowserContext, options: { visible?: boolean } = 
   const page = await visible.newPage();
   await page.goto(googleSignInUrl(email), { waitUntil: 'domcontentloaded' });
   try {
-    await page.waitForURL((url) => !onSignInPage(url.toString()) && url.hostname.endsWith('.google.com'), { timeout: MANUAL_SIGN_IN_MS });
+    await page.waitForURL((url) => isSignedInGooglePage(url.toString()), { timeout: MANUAL_SIGN_IN_MS });
   } catch {
     await visible.close();
     markGoogleSignedOut();

@@ -217,7 +217,9 @@ const GOOGLE = {
   email: 'input#identifierId:visible, input[name="identifier"]:visible, input[type="email"]:visible',
   password: 'input[name="Passwd"]:visible, input[type="password"]:not([aria-hidden="true"]):visible',
   next: '#identifierNext:visible, #passwordNext:visible, button:has-text("Next"):visible',
-  error: '[aria-live="assertive"]:visible, .o6cuMc:visible, [jsname="B34EJ"]:visible',
+  // Only the message boxes under the email/password fields: Google's aria-live region also
+  // carries transient text (e.g. while loading) that is not an error.
+  error: '.o6cuMc:visible, [jsname="B34EJ"]:visible, #i0116Error:visible',
   /** Google refuses some automated browsers outright. */
   blocked: ':text-matches("browser or app may not be secure|Couldn.t sign you in", "i"):visible',
   twoStep: ':text-matches("2-Step Verification|Verify it.s you|Check your phone", "i"):visible',
@@ -227,6 +229,29 @@ const GOOGLE = {
 
 export function isGoogleLogin(url: string): boolean {
   return /^https:\/\/accounts\.google\.com\//.test(url);
+}
+
+/**
+ * Signed in: on Drive or Docs itself. Other google.com pages (www.google.com/a/<school>/…,
+ * accounts.google.com/samlredirect, …) are steps of the hand-over to the school's sign-in.
+ */
+export function isSignedInGooglePage(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && (u.hostname === 'drive.google.com' || u.hostname === 'docs.google.com') && !/ServiceLogin|\/signin/i.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** A page's place without its query (which can hold tokens), for messages. */
+export function pageLabel(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.hostname}${u.pathname}`;
+  } catch {
+    return url.slice(0, 80);
+  }
 }
 
 /** Where to send a browser so Google asks it to sign in, then lands on Drive. */
@@ -256,6 +281,17 @@ export async function tryGoogleLogin(page: Page, credentials: LoginCredentials, 
   const deadline = Date.now() + timeoutMs;
   let sentEmail = false;
   let sentPassword = false;
+  let lastError = '';
+  // The pages passed through, so a failure says where it went wrong.
+  const trail: string[] = [];
+  const note = (url: string) => {
+    const label = pageLabel(url);
+    if (trail[trail.length - 1] !== label) {
+      trail.push(label);
+      if (process.env.D2L_DEBUG_LOGIN) console.error(`[google sign-in] ${label}`);
+    }
+  };
+  const where = () => ` Pages: ${trail.slice(-6).join(' → ')}`;
 
   if (!isGoogleLogin(page.url()) && !isMicrosoftLogin(page.url())) {
     await page.goto(googleSignInUrl(email), { waitUntil: 'domcontentloaded' });
@@ -263,6 +299,7 @@ export async function tryGoogleLogin(page: Page, credentials: LoginCredentials, 
 
   while (Date.now() < deadline) {
     const url = page.url();
+    note(url);
     if (isMicrosoftLogin(url)) {
       try {
         await microsoftLogin(page, credentials, Math.max(5000, deadline - Date.now()), 'google');
@@ -272,9 +309,9 @@ export async function tryGoogleLogin(page: Page, credentials: LoginCredentials, 
       }
       continue;
     }
+    if (isSignedInGooglePage(url)) return;
     if (!isGoogleLogin(url)) {
-      if (/^https:\/\/[^/]*\.google\.com\//.test(url)) return; // signed in, on Drive/Docs
-      await page.waitForTimeout(500); // a redirect in between (e.g. the school's own SSO pages)
+      await page.waitForTimeout(500); // a step of the hand-over to the school's sign-in
       continue;
     }
 
@@ -282,19 +319,21 @@ export async function tryGoogleLogin(page: Page, credentials: LoginCredentials, 
       markGoogleSignedOut();
       throw new GoogleSignInNeededError(
         'Google refused to sign in from this browser ("This browser or app may not be secure"). ' +
-          'Sign in once with a window: run `d2l-mcp-auth --google` (it fills everything in), with D2L_BROWSER_PATH set to a real Google Chrome if needed.',
+          'Sign in once with a window: run `d2l-mcp-auth --google` (it fills everything in), with D2L_BROWSER_PATH set to a real Google Chrome if needed.' + where(),
         { browserRefused: true }
       );
     }
     if (await visible(page, GOOGLE.twoStep)) {
-      stop('Google asked for two-step verification, which automatic sign-in cannot do. Run `d2l-mcp-auth --google` to sign in yourself once.');
+      stop('Google asked for two-step verification, which automatic sign-in cannot do. Run `d2l-mcp-auth --google` to sign in yourself once.' + where());
     }
     if (sentEmail || sentPassword) {
+      // An error counts only if it is still there a second later, on the same step.
       const said = (await page.locator(GOOGLE.error).allInnerTexts().catch(() => [] as string[])).map((t) => t.trim()).filter(Boolean).join(' ');
-      if (said) {
+      if (said && said === lastError) {
         if (sentPassword) rejectedGoogle = fingerprint(credentials);
-        stop(`Google did not accept the sign-in: "${said}". Check D2L_GOOGLE_EMAIL / D2L_USERNAME and D2L_PASSWORD.`);
+        stop(`Google did not accept the sign-in: "${said}". Check D2L_GOOGLE_EMAIL / D2L_USERNAME and D2L_PASSWORD.` + where());
       }
+      lastError = said;
     }
 
     const chooser = page.locator(`[data-identifier="${email}"]`).first();
@@ -311,7 +350,7 @@ export async function tryGoogleLogin(page: Page, credentials: LoginCredentials, 
     }
     await page.waitForTimeout(1000);
   }
-  stop(`Google sign-in did not finish within ${Math.round(timeoutMs / 1000)}s (stuck at ${new URL(page.url()).host}).`);
+  stop(`Google sign-in did not finish within ${Math.round(timeoutMs / 1000)}s.` + where());
 }
 
 /** For tests. */
