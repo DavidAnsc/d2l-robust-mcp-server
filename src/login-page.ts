@@ -31,6 +31,23 @@ const MS = {
   twoStep:
     'input[name="otc"]:visible, #idDiv_SAOTCS_Proofs:visible, #idRichContext_DisplaySign:visible, ' +
     ':text-matches("Approve sign.in request|Enter code|Verify your identity|More information required", "i"):visible',
+  /**
+   * Prompts that can be put off: "Sign in faster with a passkey", "Let's keep your account
+   * secure", security-info reminders. Microsoft shows these more and more between the password
+   * and "Stay signed in?".
+   */
+  skip:
+    '#btnAskLater:visible, ' +
+    ':is(a, button, input[type="button"], [role="button"]):text-matches("^\\s*(Skip for now|Skip setup|Ask later|Not now|Maybe later|Remind me later)", "i"):visible',
+  /** When Microsoft offers a phone approval or emailed code first, the way back to the password. */
+  usePassword:
+    '#idA_PWD_SwitchToPassword:visible, ' +
+    ':is(a, button, [role="button"], [role="link"]):text-matches("^\\s*Use (your|my|a) password", "i"):visible',
+  otherWays:
+    '#idA_PWD_SwitchToCredPicker:visible, #signInAnotherWay:visible, ' +
+    ':is(a, button, [role="button"], [role="link"]):text-matches("^\\s*(Other ways to sign in|Sign in another way|Sign-in options)", "i"):visible',
+  /** The page's title, to say in a message where sign-in got stuck. */
+  heading: '#loginHeader:visible, [data-testid="title"]:visible, [role="heading"]:visible, h1:visible',
 };
 
 export function isLoginPage(url: string): boolean {
@@ -99,7 +116,8 @@ export async function trySsoLogin(page: Page, timeoutMs: number): Promise<boolea
 /** The error Microsoft shows under a field (wrong email or password), or ''. */
 async function errorText(page: Page): Promise<string> {
   const texts = await page.locator(MS.error).allInnerTexts().catch(() => [] as string[]);
-  return texts.map((t) => t.trim()).filter(Boolean).join(' ');
+  // The same message often sits in two elements (the field's error and an alert): say it once.
+  return [...new Set(texts.map((t) => t.trim()).filter(Boolean))].join(' ');
 }
 
 /**
@@ -123,53 +141,104 @@ async function fillAndSubmit(page: Page, selector: string, value: string, submit
 
 const visible = (page: Page, selector: string) => page.locator(selector).first().isVisible().catch(() => false);
 
+/** The title of the page showing, e.g. "Enter password", or ''. */
+async function heading(page: Page): Promise<string> {
+  const text = await page.locator(MS.heading).first().innerText({ timeout: 1000 }).catch(() => '');
+  return text.replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
 /**
  * Work through Microsoft's sign-in pages until we are back on D2L. Each pass looks at
  * which page is showing and does that page's one step.
  */
 async function microsoftLogin(page: Page, credentials: LoginCredentials, timeoutMs: number, service: Service = 'd2l'): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  const stop = (message: string): never => fail(message, service);
-  let sentEmail = false;
+  let sentEmail = 0; // when the email was sent (0: not yet)
+  let resentEmail = false;
   let sentPassword = false;
+  let triedOtherWays = false;
+  // What happened, so a failure says where it went wrong: "Enter password", "sent password", ...
+  const trail: string[] = [];
+  const note = (entry: string) => {
+    if (!entry || trail[trail.length - 1] === entry) return;
+    trail.push(entry);
+    if (process.env.D2L_DEBUG_LOGIN) console.error(`[microsoft sign-in] ${entry}`);
+  };
+  const where = () => (trail.length ? ` Steps: ${trail.slice(-8).join(' → ')}` : '');
+  const stop = (message: string): never => fail(message + where(), service);
+  const click = async (selector: string, what: string) => {
+    await page.locator(selector).first().click();
+    note(`clicked ${what}`);
+  };
+  const account = `[data-test-id=${JSON.stringify(credentials.username.toLowerCase())}]:visible, ` +
+    `[data-test-id=${JSON.stringify(credentials.username)}]:visible, ` +
+    `[role="button"]:has-text(${JSON.stringify(credentials.username)}):visible`;
 
   while (Date.now() < deadline) {
     const url = page.url();
     if (!isLoginPage(url)) return; // back on D2L
     if (!isMicrosoftLogin(url)) {
+      note(pageLabel(url));
       await page.waitForTimeout(500); // a redirect in between
       continue;
     }
+    const title = await heading(page);
+    note(`"${title || pageLabel(url)}"`);
 
     const said = sentEmail || sentPassword ? await errorText(page) : '';
     if (said) {
-      rejected = fingerprint(credentials);
+      // Only a message about what was typed counts as a rejection. "Please enter your
+      // password" with nothing sent yet is this program's own mistake, not a wrong password.
+      const empty = /enter (your|a) (password|email|phone|valid)/i.test(said);
+      if (!empty) rejected = fingerprint(credentials);
       stop(
-        `Microsoft did not accept D2L_USERNAME / D2L_PASSWORD: "${said}". ` +
-          'Fix them and restart; they will not be retried until then (to avoid locking the account).'
+        empty
+          ? `Microsoft sign-in went wrong: "${said}". This is a fault in automatic login, not your password. Run \`d2l-mcp-auth\` to log in yourself.`
+          : `Microsoft did not accept D2L_USERNAME / D2L_PASSWORD: "${said}". ` +
+              'Fix them and restart; they will not be retried until then (to avoid locking the account).'
       );
     }
-    if (await visible(page, MS.twoStep)) {
-      stop('Microsoft asked for two-step verification, which automatic login cannot do. Run `d2l-mcp-auth` to log in yourself.');
-    }
 
-    // Email before password: the email page also holds a password box (for browser
-    // autofill) that counts as visible, so the password step is when the email box is gone.
-    const emailShown = await visible(page, MS.email);
+    // Which page is this? The email page also holds a password box (for browser autofill)
+    // that counts as visible, and the password page can keep the email box visible too. So a
+    // password box means the password page when the email box is gone, or when the title says so.
+    const emailBox = await visible(page, MS.email);
+    const passwordPage = (await visible(page, MS.password)) && (!emailBox || /password/i.test(title));
+    const emailShown = emailBox && !passwordPage;
     if (await visible(page, MS.staySignedIn)) {
-      await page.locator(MS.submit).first().click(); // "Yes": keeps the Microsoft login for next time
+      await click(MS.submit, '"Yes"'); // keeps the Microsoft login for next time
+    } else if (await visible(page, MS.skip)) {
+      await click(MS.skip, '"Skip for now"');
+    } else if (!sentPassword && !emailShown && (await visible(page, MS.usePassword))) {
+      await click(MS.usePassword, '"Use your password"');
+    } else if (!sentPassword && !emailShown && !triedOtherWays && (await visible(page, MS.twoStep)) && (await visible(page, MS.otherWays))) {
+      // A phone approval offered first, before any password: ask for the password instead.
+      triedOtherWays = true;
+      await click(MS.otherWays, '"Other ways to sign in"');
+    } else if (await visible(page, MS.twoStep)) {
+      stop('Microsoft asked for two-step verification, which automatic login cannot do. Run `d2l-mcp-auth` to log in yourself.');
     } else if (emailShown && !sentEmail) {
       await fillAndSubmit(page, MS.email, credentials.username, MS.submit, service);
-      sentEmail = true;
-    } else if (!emailShown && !sentPassword && (await visible(page, MS.password))) {
+      sentEmail = Date.now();
+      note('sent email');
+    } else if (emailShown && !resentEmail && Date.now() - sentEmail > 10_000) {
+      // Still on the email page with no error: the click went nowhere. Press Next once more.
+      resentEmail = true;
+      await click(MS.submit, '"Next" again');
+    } else if (passwordPage && !sentPassword) {
       await fillAndSubmit(page, MS.password, credentials.password, MS.submit, service);
       sentPassword = true;
-    } else if (await visible(page, `[data-test-id="${credentials.username}"]`)) {
-      await page.locator(`[data-test-id="${credentials.username}"]`).first().click(); // "Pick an account"
+      note('sent password');
+    } else if (await visible(page, account)) {
+      await click(account, 'the account'); // "Pick an account"
     }
     await page.waitForTimeout(1000);
   }
-  stop(`Microsoft sign-in did not finish within ${Math.round(timeoutMs / 1000)}s (stuck at ${new URL(page.url()).host}). Run \`d2l-mcp-auth\` to log in yourself.`);
+  const now = (await heading(page)) || pageLabel(page.url());
+  stop(
+    `Microsoft sign-in did not finish within ${Math.round(timeoutMs / 1000)}s (stuck on "${now}" at ${new URL(page.url()).host}). ` +
+      'Run `d2l-mcp-auth` to log in yourself.'
+  );
 }
 
 /**
@@ -224,8 +293,25 @@ const GOOGLE = {
   blocked: ':text-matches("browser or app may not be secure|Couldn.t sign you in", "i"):visible',
   twoStep: ':text-matches("2-Step Verification|Verify it.s you|Check your phone", "i"):visible',
   /** "Continue" / "I understand" pages shown on a first sign-in to a school account. */
-  speedbump: 'button:text-matches("^(Continue|I understand|Accept)$", "i"):visible, input[type="submit"][value="I understand"]:visible',
 };
+
+/**
+ * The Continue / I understand / Accept button on Google's confirm-only pages. Google puts the
+ * word in a <span> inside the button, which `button:text-matches()` does not see, so match the
+ * button's whole text instead.
+ */
+function speedbumpButton(page: Page) {
+  return page
+    .locator(':is(button, [role="button"]):visible')
+    .filter({ hasText: /^\s*(Continue|I understand|Accept)\s*$/i })
+    .or(page.locator('input[type="submit"]:is([value="Continue" i], [value="I understand" i], [value="Accept" i]):visible'))
+    .first();
+}
+
+/** A Google page that only asks to confirm something (accounts.google.com/speedbump/...). */
+export function isGoogleSpeedbump(url: string): boolean {
+  return /^https:\/\/accounts\.google\.com\/(v3\/)?speedbump\//.test(url);
+}
 
 export function isGoogleLogin(url: string): boolean {
   return /^https:\/\/accounts\.google\.com\//.test(url);
@@ -323,6 +409,15 @@ export async function tryGoogleLogin(page: Page, credentials: LoginCredentials, 
         { browserRefused: true }
       );
     }
+    // Google's /speedbump/ pages only ask to confirm, e.g. samlconfirmaccount: "Verify it's
+    // you ... you're signing in through your school" with a Continue button. Their title reads
+    // like two-step verification but they need one click, so click before checking for that.
+    if (isGoogleSpeedbump(url) && (await speedbumpButton(page).isVisible().catch(() => false))) {
+      await speedbumpButton(page).click();
+      note(`${pageLabel(url)} (clicked Continue)`);
+      await page.waitForTimeout(1000);
+      continue;
+    }
     if (await visible(page, GOOGLE.twoStep)) {
       stop('Google asked for two-step verification, which automatic sign-in cannot do. Run `d2l-mcp-auth --google` to sign in yourself once.' + where());
     }
@@ -345,8 +440,8 @@ export async function tryGoogleLogin(page: Page, credentials: LoginCredentials, 
     } else if (!sentPassword && (await visible(page, GOOGLE.password))) {
       await fillAndSubmit(page, GOOGLE.password, credentials.password, GOOGLE.next, 'google');
       sentPassword = true;
-    } else if (await visible(page, GOOGLE.speedbump)) {
-      await page.locator(GOOGLE.speedbump).first().click();
+    } else if (await speedbumpButton(page).isVisible().catch(() => false)) {
+      await speedbumpButton(page).click();
     }
     await page.waitForTimeout(1000);
   }
