@@ -28,7 +28,6 @@
     "streamable-http"
   ],
   "author": "Bence Redmond",
-  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/DavidAnsc/d2l-robust-mcp-server.git"
