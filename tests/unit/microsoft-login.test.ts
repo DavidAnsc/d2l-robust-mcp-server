@@ -1,87 +1,74 @@
-/**
- * The Microsoft sign-in loop, run in a real browser against fake Microsoft pages
- * (served for login.microsoftonline.com by request interception, nothing goes out).
- */
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
-import { existsSync } from 'fs';
-import { chromium, type Browser, type Page } from 'playwright';
+/** The Microsoft sign-in loop, against fake Microsoft pages (no browser). */
+import { describe, it, expect, afterEach } from 'vitest';
 import { resetRejectedCredentials, tryMicrosoftLogin } from '../../src/login-page.js';
+import { FakePage, type FakeState } from './fake-page.js';
 
-const MS = 'https://login.microsoftonline.com';
-const HOME = 'https://school.example/d2l/home';
+const MS = 'https://login.microsoftonline.com/tenant/saml2';
 const creds = { username: 'me@school.ca', password: 'pw' };
 
-const page_ = (title: string, body: string) =>
-  `<!doctype html><html><body><div id="loginHeader" role="heading">${title}</div>${body}</body></html>`;
-const form = (action: string, inner: string) => `<form method="get" action="${action}">${inner}</form>`;
-
-/** Fake pages by path. */
-const PAGES: Record<string, string> = {
-  '/email': page_('Sign in', form('/password', '<input name="loginfmt" type="email"><input type="submit" id="idSIButton9" value="Next">')),
-  '/email-passwordless': page_('Sign in', form('/approve', '<input name="loginfmt" type="email"><input type="submit" id="idSIButton9" value="Next">')),
-  '/approve': page_('Approve sign in request', '<p>Open your Authenticator app</p><a id="idA_PWD_SwitchToPassword" href="/password">Use your password instead</a>'),
-  '/password': page_('Enter password', form('/passkey', '<input name="passwd" type="password"><input type="submit" id="idSIButton9" value="Sign in">')),
-  '/passkey': page_('Sign in faster with your face, fingerprint or PIN', '<a href="/kmsi">Skip for now</a><button>Next</button>'),
-  '/kmsi': page_('Stay signed in?', `<div id="KmsiDescription">Do this to reduce prompts</div>${form(HOME, '<input type="submit" id="idSIButton9" value="Yes">')}`),
-  // Microsoft's current design: the password page keeps a visible email box.
-  '/email-keeps-box': page_('Sign in', form('/password-with-email', '<input name="loginfmt" type="email"><input type="submit" id="idSIButton9" value="Next">')),
-  '/password-with-email': page_(
-    'Enter password',
-    form('/kmsi', '<input name="loginfmt" type="email" value="me@school.ca"><input name="passwd" type="password"><input type="submit" id="idSIButton9" value="Sign in">') +
-      // Like Microsoft: an empty password is refused on the page with a message, twice over.
-      '<div id="passwordError" hidden></div><div role="alert" hidden></div><script>' +
-      'document.forms[0].onsubmit = (e) => { if (!document.forms[0].passwd.value) { e.preventDefault();' +
-      'for (const el of [passwordError, document.querySelector("[role=alert]")]) { el.textContent = "Please enter your password."; el.hidden = false; } } };' +
-      '</script>'
-  ),
-  '/odd': page_('Something unexpected', '<p>Nothing to do here</p>'),
+const PAGES: Record<string, FakeState> = {
+  // The email page also holds a password box (for browser autofill) that counts as visible.
+  email: { url: MS, title: 'Sign in', shows: ['loginfmt', 'passwd', '#idSIButton9'], click: [['#idSIButton9', (f) => (f.email ? 'password' : undefined)]] },
+  emailPasswordless: { url: MS, title: 'Sign in', shows: ['loginfmt', '#idSIButton9'], click: [['#idSIButton9', () => 'approve']] },
+  emailKeepsBox: { url: MS, title: 'Sign in', shows: ['loginfmt', 'passwd', '#idSIButton9'], click: [['#idSIButton9', () => 'passwordWithEmail']] },
+  approve: { url: MS, title: 'Approve sign in request', shows: ['Approve sign.in request', '#idA_PWD_SwitchToPassword'], click: [['#idA_PWD_SwitchToPassword', () => 'password']] },
+  password: { url: MS, title: 'Enter password', shows: ['passwd', '#idSIButton9'], click: [['#idSIButton9', (f) => (f.password === 'pw' ? 'passkey' : 'wrong')]] },
+  // Microsoft's current design: the password page keeps a visible email box. An empty
+  // password is refused on the page.
+  passwordWithEmail: {
+    url: MS,
+    title: 'Enter password',
+    shows: ['loginfmt', 'passwd', '#idSIButton9'],
+    click: [['#idSIButton9', (f) => (f.password ? 'kmsi' : 'emptyPassword')]],
+  },
+  emptyPassword: { url: MS, title: 'Enter password', shows: ['loginfmt', 'passwd', '#idSIButton9'], errors: ['Please enter your password.', 'Please enter your password.'] },
+  wrong: { url: MS, title: 'Enter password', shows: ['passwd', '#idSIButton9'], errors: ['Your account or password is incorrect.'] },
+  passkey: { url: MS, title: 'Sign in faster with your face, fingerprint or PIN', shows: ['Skip for now'], click: [['Skip for now', () => 'kmsi']] },
+  kmsi: { url: MS, title: 'Stay signed in?', shows: ['#KmsiDescription', '#idSIButton9'], click: [['#idSIButton9', () => 'home']] },
+  odd: { url: MS, title: 'Something unexpected' },
+  home: { url: 'https://school.example/d2l/home' },
 };
 
-let browser: Browser;
-let page: Page;
+afterEach(() => resetRejectedCredentials());
 
-beforeAll(async () => {
-  const executablePath = existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined;
-  browser = await chromium.launch(executablePath ? { executablePath } : {});
-});
-afterAll(async () => browser?.close());
-afterEach(async () => {
-  resetRejectedCredentials();
-  await page?.close();
-});
-
-async function open(path: string): Promise<Page> {
-  page = await browser.newPage();
-  await page.route(`${MS}/**`, (route) => {
-    const html = PAGES[new URL(route.request().url()).pathname];
-    return html ? route.fulfill({ contentType: 'text/html', body: html }) : route.fulfill({ status: 404, body: 'no' });
-  });
-  await page.route('https://school.example/**', (route) => route.fulfill({ contentType: 'text/html', body: '<p>D2L home</p>' }));
-  await page.goto(`${MS}${path}`);
-  return page;
+async function run(start: string, timeoutMs = 5_000) {
+  const page = new FakePage(PAGES, start);
+  const result = tryMicrosoftLogin(page.asPage(), creds, timeoutMs);
+  return { page, result };
 }
 
 describe('Microsoft sign-in', () => {
   it('gets past a "sign in faster" passkey prompt to D2L', async () => {
-    const p = await open('/email');
-    await expect(tryMicrosoftLogin(p, creds, 30_000)).resolves.toBe(true);
-    expect(p.url()).toMatch(/^https:\/\/school\.example\/d2l\/home/);
-  }, 40_000);
+    const { page, result } = await run('email');
+    await expect(result).resolves.toBe(true);
+    expect(page.current).toBe('home');
+    expect(page.log).toContain('passkey: Skip for now');
+  });
 
   it('switches from a phone approval to the password when offered', async () => {
-    const p = await open('/email-passwordless');
-    await expect(tryMicrosoftLogin(p, creds, 30_000)).resolves.toBe(true);
-    expect(p.url()).toMatch(/^https:\/\/school\.example\/d2l\/home/);
-  }, 40_000);
+    const { page, result } = await run('emailPasswordless');
+    await expect(result).resolves.toBe(true);
+    expect(page.log).toContain('approve: #idA_PWD_SwitchToPassword');
+  });
 
   it('fills in the password when the password page still shows the email box', async () => {
-    const p = await open('/email-keeps-box');
-    await expect(tryMicrosoftLogin(p, creds, 30_000)).resolves.toBe(true);
-    expect(p.url()).toMatch(/^https:\/\/school\.example\/d2l\/home/);
-  }, 40_000);
+    const { page, result } = await run('emailKeepsBox');
+    await expect(result).resolves.toBe(true);
+    expect(page.current).toBe('home');
+  });
+
+  it('reports a wrong password as rejected', async () => {
+    const { result } = await run('email');
+    PAGES.password.click = [['#idSIButton9', () => 'wrong']];
+    try {
+      await expect(result).rejects.toThrow(/did not accept.*"Your account or password is incorrect\."/);
+    } finally {
+      PAGES.password.click = [['#idSIButton9', (f) => (f.password === 'pw' ? 'passkey' : 'wrong')]];
+    }
+  });
 
   it('names the page it got stuck on', async () => {
-    const p = await open('/odd');
-    await expect(tryMicrosoftLogin(p, creds, 3_000)).rejects.toThrow(/stuck on "Something unexpected".*Steps: "Something unexpected"/);
-  }, 20_000);
+    const { result } = await run('odd', 300);
+    await expect(result).rejects.toThrow(/stuck on "Something unexpected".*Steps: "Something unexpected"/);
+  });
 });

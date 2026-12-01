@@ -7,8 +7,7 @@ on:
 
 jobs:
   test:
-    # Playwright's browser download does not support newer Ubuntu releases yet.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     strategy:
@@ -22,9 +21,8 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
 
+      # Unit tests don't launch a browser, so skip the Chromium download.
       - run: npm ci --ignore-scripts
-      # The sign-in tests drive a real headless Chromium against fake login pages.
-      - run: npx playwright install --with-deps chromium
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
