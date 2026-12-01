@@ -23,6 +23,17 @@ const PAGES: Record<string, string> = {
   '/password': page_('Enter password', form('/passkey', '<input name="passwd" type="password"><input type="submit" id="idSIButton9" value="Sign in">')),
   '/passkey': page_('Sign in faster with your face, fingerprint or PIN', '<a href="/kmsi">Skip for now</a><button>Next</button>'),
   '/kmsi': page_('Stay signed in?', `<div id="KmsiDescription">Do this to reduce prompts</div>${form(HOME, '<input type="submit" id="idSIButton9" value="Yes">')}`),
+  // Microsoft's current design: the password page keeps a visible email box.
+  '/email-keeps-box': page_('Sign in', form('/password-with-email', '<input name="loginfmt" type="email"><input type="submit" id="idSIButton9" value="Next">')),
+  '/password-with-email': page_(
+    'Enter password',
+    form('/kmsi', '<input name="loginfmt" type="email" value="me@school.ca"><input name="passwd" type="password"><input type="submit" id="idSIButton9" value="Sign in">') +
+      // Like Microsoft: an empty password is refused on the page with a message, twice over.
+      '<div id="passwordError" hidden></div><div role="alert" hidden></div><script>' +
+      'document.forms[0].onsubmit = (e) => { if (!document.forms[0].passwd.value) { e.preventDefault();' +
+      'for (const el of [passwordError, document.querySelector("[role=alert]")]) { el.textContent = "Please enter your password."; el.hidden = false; } } };' +
+      '</script>'
+  ),
   '/odd': page_('Something unexpected', '<p>Nothing to do here</p>'),
 };
 
@@ -59,6 +70,12 @@ describe('Microsoft sign-in', () => {
 
   it('switches from a phone approval to the password when offered', async () => {
     const p = await open('/email-passwordless');
+    await expect(tryMicrosoftLogin(p, creds, 30_000)).resolves.toBe(true);
+    expect(p.url()).toMatch(/^https:\/\/school\.example\/d2l\/home/);
+  }, 40_000);
+
+  it('fills in the password when the password page still shows the email box', async () => {
+    const p = await open('/email-keeps-box');
     await expect(tryMicrosoftLogin(p, creds, 30_000)).resolves.toBe(true);
     expect(p.url()).toMatch(/^https:\/\/school\.example\/d2l\/home/);
   }, 40_000);

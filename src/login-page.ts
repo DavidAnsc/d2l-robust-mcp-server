@@ -116,7 +116,8 @@ export async function trySsoLogin(page: Page, timeoutMs: number): Promise<boolea
 /** The error Microsoft shows under a field (wrong email or password), or ''. */
 async function errorText(page: Page): Promise<string> {
   const texts = await page.locator(MS.error).allInnerTexts().catch(() => [] as string[]);
-  return texts.map((t) => t.trim()).filter(Boolean).join(' ');
+  // The same message often sits in two elements (the field's error and an alert): say it once.
+  return [...new Set(texts.map((t) => t.trim()).filter(Boolean))].join(' ');
 }
 
 /**
@@ -181,20 +182,29 @@ async function microsoftLogin(page: Page, credentials: LoginCredentials, timeout
       await page.waitForTimeout(500); // a redirect in between
       continue;
     }
-    note(`"${(await heading(page)) || pageLabel(url)}"`);
+    const title = await heading(page);
+    note(`"${title || pageLabel(url)}"`);
 
     const said = sentEmail || sentPassword ? await errorText(page) : '';
     if (said) {
-      rejected = fingerprint(credentials);
+      // Only a message about what was typed counts as a rejection. "Please enter your
+      // password" with nothing sent yet is this program's own mistake, not a wrong password.
+      const empty = /enter (your|a) (password|email|phone|valid)/i.test(said);
+      if (!empty) rejected = fingerprint(credentials);
       stop(
-        `Microsoft did not accept D2L_USERNAME / D2L_PASSWORD: "${said}". ` +
-          'Fix them and restart; they will not be retried until then (to avoid locking the account).'
+        empty
+          ? `Microsoft sign-in went wrong: "${said}". This is a fault in automatic login, not your password. Run \`d2l-mcp-auth\` to log in yourself.`
+          : `Microsoft did not accept D2L_USERNAME / D2L_PASSWORD: "${said}". ` +
+              'Fix them and restart; they will not be retried until then (to avoid locking the account).'
       );
     }
 
-    // Email before password: the email page also holds a password box (for browser
-    // autofill) that counts as visible, so the password step is when the email box is gone.
-    const emailShown = await visible(page, MS.email);
+    // Which page is this? The email page also holds a password box (for browser autofill)
+    // that counts as visible, and the password page can keep the email box visible too. So a
+    // password box means the password page when the email box is gone, or when the title says so.
+    const emailBox = await visible(page, MS.email);
+    const passwordPage = (await visible(page, MS.password)) && (!emailBox || /password/i.test(title));
+    const emailShown = emailBox && !passwordPage;
     if (await visible(page, MS.staySignedIn)) {
       await click(MS.submit, '"Yes"'); // keeps the Microsoft login for next time
     } else if (await visible(page, MS.skip)) {
@@ -215,7 +225,7 @@ async function microsoftLogin(page: Page, credentials: LoginCredentials, timeout
       // Still on the email page with no error: the click went nowhere. Press Next once more.
       resentEmail = true;
       await click(MS.submit, '"Next" again');
-    } else if (!emailShown && !sentPassword && (await visible(page, MS.password))) {
+    } else if (passwordPage && !sentPassword) {
       await fillAndSubmit(page, MS.password, credentials.password, MS.submit, service);
       sentPassword = true;
       note('sent password');
