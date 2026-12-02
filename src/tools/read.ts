@@ -335,7 +335,7 @@ interface BatchArgs {
 export async function readFiles(args: BatchArgs): Promise<ToolContent[]> {
   const per = Math.min(args.maxCharsPerFile ?? BATCH_PER_FILE, BATCH_TOTAL);
   const share = Math.max(2000, Math.min(per, Math.floor(BATCH_TOTAL / Math.max(1, args.files.length))));
-  const parts = await mapLimit(args.files, 2, async (ref, i) => {
+  const parts = await mapLimit(args.files, 4, async (ref, i) => {
     const label = `[${i + 1}] ${JSON.stringify(ref)}`;
     try {
       const got = await loadFile(ref, { preferCache: true });

@@ -174,13 +174,20 @@ async function fetchToken(): Promise<string> {
 
 /** A valid API token, from cache or from the saved session. */
 export async function getToken(): Promise<string> {
-  if (tokenCache.token && Date.now() < tokenCache.expiresAt - TOKEN_REFRESH_MARGIN_MS) {
+  const now = Date.now();
+  if (tokenCache.token && now < tokenCache.expiresAt - TOKEN_REFRESH_MARGIN_MS) {
     return tokenCache.token;
   }
   // Several tool calls can arrive at once; launch at most one browser for them.
   inFlight ??= withProfile(fetchToken).finally(() => {
     inFlight = null;
   });
+  // Close to expiry but not past it: keep using the current token while a new one is fetched
+  // in the background, so this call doesn't wait for a browser. A 401 still forces a refresh.
+  if (tokenCache.token && now < tokenCache.expiresAt) {
+    inFlight.catch(() => undefined);
+    return tokenCache.token;
+  }
   return inFlight;
 }
 

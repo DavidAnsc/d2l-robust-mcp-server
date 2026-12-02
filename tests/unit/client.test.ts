@@ -6,7 +6,7 @@ vi.mock('../../src/auth.js', () => ({
   getTokenExpiry: vi.fn().mockReturnValue(0),
 }));
 
-import { client } from '../../src/client.js';
+import { clearApiCache, client } from '../../src/client.js';
 import { clearTokenCache, getToken } from '../../src/auth.js';
 import { getSessionStatus, resetSessionStatus, SessionExpiredError } from '../../src/session.js';
 
@@ -18,6 +18,7 @@ describe('D2LClient auth handling', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    clearApiCache();
     resetSessionStatus();
     vi.stubGlobal('fetch', fetchMock);
   });
@@ -30,6 +31,15 @@ describe('D2LClient auth handling', () => {
     fetchMock.mockResolvedValueOnce(ok({ Identifier: '1' }));
     await client.whoami();
     expect(getSessionStatus().state).toBe('valid');
+  });
+
+  it('reuses a recent response, and skips it when asked for a fresh one', async () => {
+    fetchMock.mockResolvedValueOnce(ok({ Identifier: '1' })).mockResolvedValueOnce(ok({ Identifier: '2' }));
+    await expect(client.whoami()).resolves.toEqual({ Identifier: '1' });
+    await expect(client.whoami()).resolves.toEqual({ Identifier: '1' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await expect(client.whoami(true)).resolves.toEqual({ Identifier: '2' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('retries once with a fresh token after a 401', async () => {

@@ -6,7 +6,7 @@
  */
 import { z } from 'zod';
 import { client } from '../client.js';
-import { getToc, walkToc } from '../content-tree.js';
+import { getToc, mapLimit, walkToc } from '../content-tree.js';
 import { formatDate, formatRelativeDate, marshalCalendarEvents, RawCalendarEvent, removeEmpty, stripHtml } from '../utils/marshal.js';
 import { courseIdParam, resolveCourseId, toJson } from './common.js';
 import { docKey, pagedDocument, pageParams } from './paged.js';
@@ -68,14 +68,16 @@ export function marshalQuiz(q: RawQuiz) {
 
 /** Quizzes seen in the content outline and calendar, for schools that block the quiz list. */
 async function quizzesFromElsewhere(course: number) {
-  const toc = await tolerant(() => getToc(course));
   const now = Date.now();
-  const cal = await tolerant(
-    async () =>
-      (await client.getMyCalendarEvents(course, new Date(now - 180 * 864e5).toISOString(), new Date(now + 180 * 864e5).toISOString())) as {
-        Objects: RawCalendarEvent[];
-      }
-  );
+  const [toc, cal] = await Promise.all([
+    tolerant(() => getToc(course)),
+    tolerant(
+      async () =>
+        (await client.getMyCalendarEvents(course, new Date(now - 180 * 864e5).toISOString(), new Date(now + 180 * 864e5).toISOString())) as {
+          Objects: RawCalendarEvent[];
+        }
+    ),
+  ]);
   const fromContent = walkToc(toc.value ?? [])
     .filter((f) => f.kind === 'quiz')
     .map((f) => removeEmpty({ name: f.topic.Title, quizId: f.topic.ToolItemId ?? null, where: f.path.join(' > '), topicId: f.topic.TopicId }));
@@ -225,7 +227,10 @@ const SYLLABUS = /syllab|course (outline|information|info|overview|schedule|poli
 
 export async function buildOverview(course: number, includeText: boolean): Promise<string> {
   const out: string[] = [`# Course overview (course ${course})`, ''];
-  const overview = await tolerant(async () => (await client.getOverview(course)) as { Description?: RichText; HasAttachment?: boolean });
+  const [overview, toc] = await Promise.all([
+    tolerant(async () => (await client.getOverview(course)) as { Description?: RichText; HasAttachment?: boolean }),
+    tolerant(() => getToc(course)),
+  ]);
   out.push('## Course overview page', '');
   if (overview.error) out.push(`_(Overview page: ${overview.error}.)_`, '');
   else {
@@ -239,7 +244,6 @@ export async function buildOverview(course: number, includeText: boolean): Promi
     }
   }
 
-  const toc = await tolerant(() => getToc(course));
   const candidates = walkToc(toc.value ?? []).filter((f) => SYLLABUS.test(f.topic.Title) || f.path.some((p) => /^(syllabus|course (information|info|outline))/i.test(p)));
   out.push('## Syllabus-like items in the content', '');
   if (!candidates.length) out.push('_(No content items are titled like a syllabus or outline.)_', '');
@@ -249,11 +253,15 @@ export async function buildOverview(course: number, includeText: boolean): Promi
   }
   out.push('');
   if (includeText) {
-    for (const f of candidates.filter((c) => c.kind === 'file' || c.kind === 'page').slice(0, 3)) {
-      const got = await tolerant(() => loadFile({ source: 'topic', orgUnitId: course, topicId: f.topic.TopicId }, { stamp: f.topic.LastModifiedDate ?? undefined }));
+    const picked = candidates.filter((c) => c.kind === 'file' || c.kind === 'page').slice(0, 3);
+    const loaded = await Promise.all(
+      picked.map((f) => tolerant(() => loadFile({ source: 'topic', orgUnitId: course, topicId: f.topic.TopicId }, { stamp: f.topic.LastModifiedDate ?? undefined })))
+    );
+    picked.forEach((f, i) => {
+      const got = loaded[i];
       const body = got.value && typeof got.value !== 'string' ? got.value.extracted.text : `_(${got.error ?? got.value})_`;
       out.push(`### ${f.topic.Title} (topicId ${f.topic.TopicId})`, '', body, '');
-    }
+    });
   }
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
 }
@@ -309,11 +317,9 @@ export const courseworkTools = {
     handler: async ({ orgUnitId }: { orgUnitId?: number }): Promise<string> => {
       const course = resolveCourseId(orgUnitId);
       const forums = (await client.getForums(course)) as RawForum[];
-      const out = [];
-      for (const f of forums) {
+      const out = await mapLimit(forums, 4, async (f) => {
         const topics = await tolerant(async () => (await client.getForumTopics(course, f.ForumId)) as RawDiscussionTopic[]);
-        out.push(
-          removeEmpty({
+        return removeEmpty({
             forumId: f.ForumId,
             name: f.Name,
             description: text(f.Description) || null,
@@ -329,9 +335,8 @@ export const courseworkTools = {
               })
             ),
             topicsNote: topics.error ? `Topics: ${topics.error}.` : undefined,
-          })
-        );
-      }
+          });
+      });
       return toJson(out);
     },
   },
@@ -401,22 +406,18 @@ export const courseworkTools = {
       const course = resolveCourseId(orgUnitId);
       type Raw = { ChecklistId?: number; CategoryId?: number; ChecklistItemId?: number; Name: string; Description?: RichText; DueDate?: string | null };
       const lists = (await client.getChecklists(course)) as Raw[];
-      const out = [];
-      for (const c of lists) {
+      const out = await mapLimit(lists, 4, async (c) => {
         const cats = await tolerant(async () => (await client.getChecklistCategories(course, c.ChecklistId!)) as Raw[]);
-        const categories = [];
-        for (const cat of cats.value ?? []) {
+        const categories = await mapLimit(cats.value ?? [], 4, async (cat) => {
           const items = await tolerant(async () => (await client.getChecklistItems(course, c.ChecklistId!, cat.CategoryId!)) as Raw[]);
-          categories.push(
-            removeEmpty({
-              name: cat.Name,
-              description: text(cat.Description) || null,
-              items: (items.value ?? []).map((i) => removeEmpty({ name: i.Name, description: text(i.Description) || null, due: formatDate(i.DueDate) })),
-            })
-          );
-        }
-        out.push(removeEmpty({ checklistId: c.ChecklistId, name: c.Name, description: text(c.Description) || null, categories }));
-      }
+          return removeEmpty({
+            name: cat.Name,
+            description: text(cat.Description) || null,
+            items: (items.value ?? []).map((i) => removeEmpty({ name: i.Name, description: text(i.Description) || null, due: formatDate(i.DueDate) })),
+          });
+        });
+        return removeEmpty({ checklistId: c.ChecklistId, name: c.Name, description: text(c.Description) || null, categories });
+      });
       return toJson(out);
     },
   },

@@ -11,7 +11,7 @@ export const SIGN_IN_WAIT_MS = 40_000;
 export async function sessionStatusReport(check: boolean): Promise<Record<string, unknown>> {
   if (check) {
     try {
-      await client.whoami();
+      await client.whoami(true);
     } catch (error) {
       // SessionExpiredError has already updated the status; report anything else alongside it.
       if (!(error instanceof SessionExpiredError)) {
