@@ -7,6 +7,8 @@ import { marshalAssignments, marshalAssignment, marshalSubmissions, marshalRubri
 import { skipped, tolerant } from './tolerant.js';
 import { MIME_BY_EXTENSION } from './files.js';
 import { maxFileBytes } from '../config.js';
+import { isDriveUrl } from '../drive-url.js';
+import { driveRef } from './refs.js';
 
 interface RawGradeObject {
   Id: number;
@@ -60,6 +62,7 @@ export const assignmentTools = {
         rubricNote: !a.rubrics && !rubrics.value?.length ? `No rubric found${rubrics.error ? ` (${rubrics.error})` : ''}.` : undefined,
         gradeItem: g ? { name: g.Name, maxPoints: g.MaxPoints ?? null, weight: g.Weight || null, category: cat ? { name: cat.Name, weight: cat.Weight || null } : null } : undefined,
         attachments: a.attachments?.map((f) => ({ ...f, read: { source: 'assignment_attachment', orgUnitId: course, assignmentId, fileId: f.fileId } })),
+        links: a.links?.map((l) => (isDriveUrl(l.url) ? { ...l, read: driveRef(l.url) } : l)),
       });
     },
   },

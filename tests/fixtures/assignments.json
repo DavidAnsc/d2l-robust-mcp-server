@@ -74,8 +74,9 @@
     "NotificationEmail": null,
     "LinkAttachments": [
       {
-        "Name": "Citation Guide",
-        "Url": "https://libguides.ul.ie/citeitright"
+        "LinkId": 1,
+        "LinkName": "Citation Guide",
+        "Href": "https://libguides.ul.ie/citeitright"
       }
     ],
     "ActivityId": "https://ids.brightspace.com/activities/dropbox/test-2",

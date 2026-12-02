@@ -42,7 +42,8 @@ import {
   stripHtml,
 } from '../utils/marshal.js';
 import { courseIdParam, resolveCourseId, toJson } from './common.js';
-import { topicReadRef } from './refs.js';
+import { driveRef, topicReadRef } from './refs.js';
+import { isDriveUrl } from '../drive-url.js';
 import { loadFile, ReadArgs, ReadFile } from './read.js';
 
 /** Files fetched at once. Low on purpose: the Pi, and the school's servers. */
@@ -241,7 +242,13 @@ export async function buildAssignmentBundle(args: BundleArgs): Promise<string> {
     out.push(...sections.flatMap((s) => [s, '']));
   }
   if (a.links?.length) {
-    out.push('## Links on the assignment', '', ...a.links.map((l) => `- ${l.name}: ${l.url}`), '');
+    out.push('## Links on the assignment', '');
+    const sections = await mapLimit(a.links, CONCURRENCY, async (l) => {
+      if (!includeFiles || !isDriveUrl(l.url)) return `- ${l.name}: ${l.url}`;
+      const s = await fileSection(driveRef(l.url), undefined, undefined);
+      return `### ${l.name} (${l.url})\n\n${s.body}`;
+    });
+    out.push(...sections.flatMap((s) => [s, '']));
   }
 
   // Related course content.

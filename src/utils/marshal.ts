@@ -362,7 +362,7 @@ export interface RawAssignment {
   CustomInstructions: { Text: string; Html: string };
   Assessment: { ScoreDenominator: number; Rubrics?: RawRubric[] };
   Attachments: RawFile[];
-  LinkAttachments: Array<{ Name: string; Url: string }>;
+  LinkAttachments: Array<{ LinkId?: number; LinkName: string; Href: string }>;
   AllowableFileType: number;
   CustomAllowableFileTypes: string[] | null;
 }
@@ -404,7 +404,7 @@ export function marshalAssignment(a: RawAssignment): MarshalledAssignment {
     instructions: stripHtml(a.CustomInstructions?.Text || a.CustomInstructions?.Html) || null,
     attachments: marshalFiles(a.Attachments),
     links: a.LinkAttachments?.length > 0
-      ? a.LinkAttachments.map((l) => ({ name: l.Name, url: l.Url }))
+      ? a.LinkAttachments.map((l) => ({ name: l.LinkName, url: l.Href }))
       : undefined,
     allowedFileTypes: fileTypes,
     availableFrom: formatDate(a.StartDate),
