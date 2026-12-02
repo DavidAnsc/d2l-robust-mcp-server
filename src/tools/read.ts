@@ -109,6 +109,7 @@ async function topicFile(orgUnitId: number, topicId: number): Promise<Downloaded
     // A file kept on D2L but not served by the topic endpoint: fetch it with the browser session.
     if (topic.Url.startsWith('/content/')) return fetchWithSession(topic.Url);
     if (isDriveUrl(topic.Url)) return fetchDriveFile(topic.Url);
+    if (/scorm|contentservice/i.test(topic.Url)) return `Topic "${topic.Title}" is interactive content, not a file. Read it with read_interactive (orgUnitId ${orgUnitId}, topicId ${topicId}).`;
     return `Topic "${topic.Title}" is a link, not a file: ${topic.Url}`;
   }
 }
