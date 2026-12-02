@@ -10,7 +10,9 @@
  *  - headless-only (no display, or HTTP mode): SessionExpiredError, so the caller can tell you.
  */
 import { Browser, type Cookie } from './browser.js';
-import { chmodSync, existsSync, mkdirSync } from 'fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync } from 'fs';
+import { homedir } from 'os';
+import { join } from 'path';
 import { d2lBaseUrl, isHeadlessOnly, loginCredentials, sessionPath } from './config.js';
 import { isLoginPage, tryAutoLogin } from './login-page.js';
 import { markSessionExpired, markSessionValid, SessionExpiredError } from './session.js';
@@ -42,9 +44,40 @@ export function withProfile<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/** Where each Chrome launch and close is written, to find what keeps the profile busy. */
+const LAUNCH_LOG: string = process.env.D2L_LAUNCH_LOG || join(homedir(), '.d2l-mcp-launches.log');
+
+function logLaunch(line: string): void {
+  try {
+    appendFileSync(LAUNCH_LOG, `${new Date().toISOString()} pid=${process.pid} ${line}\n`);
+  } catch {
+    // logging must never break a launch
+  }
+}
+
 /** Open a browser on a saved profile. Close it when done. */
 export async function launchProfile(profile: string, options: { headless: boolean; width?: number; height?: number }): Promise<Browser> {
-  return Browser.launch(profile, options);
+  const caller: string = (new Error().stack ?? '')
+    .split('\n')
+    .slice(2)
+    .map((l) => l.trim().replace(/^at /, '').replace(/\(?file:\/\/.*\/(src|dist)\//, '').replace(/\)$/, ''))
+    .filter((l) => !l.startsWith('node:') && !l.includes('node:internal'))
+    .join(' < ');
+  const started: number = Date.now();
+  logLaunch(`LAUNCH headless=${options.headless} via ${caller}`);
+  let browser: Browser;
+  try {
+    browser = await Browser.launch(profile, options);
+  } catch (error) {
+    logLaunch(`LAUNCH FAILED after ${Date.now() - started}ms: ${error instanceof Error ? error.message.split('\n')[0] : error}`);
+    throw error;
+  }
+  const close = browser.close.bind(browser);
+  browser.close = async () => {
+    logLaunch(`CLOSE after ${((Date.now() - started) / 1000).toFixed(1)}s (launched via ${caller.split(' < ')[0]})`);
+    await close();
+  };
+  return browser;
 }
 
 /** Open the saved profile, putting back the login cookies Chromium dropped on the last close. */
