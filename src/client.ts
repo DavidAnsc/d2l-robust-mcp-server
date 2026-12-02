@@ -49,11 +49,32 @@ function toApiPath(next: string): string {
   return url.pathname + url.search;
 }
 
+/**
+ * Recent JSON responses, kept briefly: one question often runs several tools that ask for the
+ * same things (enrollments, topic details, grade items), and calls running at once share one
+ * request. Failures are not kept. Cleared after anything is submitted.
+ */
+const API_CACHE_TTL_MS = 60 * 1000;
+const API_CACHE_SIZE = 200;
+const apiCache = new Map<string, { at: number; value: Promise<unknown> }>();
+
+export function clearApiCache(): void {
+  apiCache.clear();
+}
+
 export class D2LClient {
-  /** GET a Brightspace API path and parse the JSON body. */
-  async get<T = unknown>(path: string): Promise<T> {
-    const response = await this.request(path, 'application/json');
-    return (await response.json()) as T;
+  /** GET a Brightspace API path and parse the JSON body. `fresh` skips the short-lived cache. */
+  get<T = unknown>(path: string, fresh = false): Promise<T> {
+    const hit = fresh ? undefined : apiCache.get(path);
+    if (hit && Date.now() - hit.at < API_CACHE_TTL_MS) return hit.value as Promise<T>;
+    const value: Promise<unknown> = this.request(path, 'application/json').then((response) => response.json());
+    apiCache.delete(path);
+    apiCache.set(path, { at: Date.now(), value });
+    while (apiCache.size > API_CACHE_SIZE) apiCache.delete(apiCache.keys().next().value as string);
+    value.catch(() => {
+      if (apiCache.get(path)?.value === value) apiCache.delete(path);
+    });
+    return value as Promise<T>;
   }
 
   /**
@@ -144,6 +165,7 @@ export class D2LClient {
       data: Buffer.concat(parts),
       contentType: `multipart/mixed; boundary=${boundary}`,
     });
+    clearApiCache();
     await response.body?.cancel().catch(() => undefined);
   }
 
@@ -309,8 +331,8 @@ export class D2LClient {
     return this.get(`${lp}/courses/${orgUnitId}`);
   }
 
-  whoami() {
-    return this.get(`${lp}/users/whoami`);
+  whoami(fresh = false) {
+    return this.get(`${lp}/users/whoami`, fresh);
   }
 
   /** All enrollments (a PagedResultSet: follow the bookmark while HasMoreItems). */

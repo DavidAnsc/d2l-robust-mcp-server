@@ -46,7 +46,7 @@ import { topicReadRef } from './refs.js';
 import { loadFile, ReadArgs, ReadFile } from './read.js';
 
 /** Files fetched at once. Low on purpose: the Pi, and the school's servers. */
-const CONCURRENCY = 2;
+const CONCURRENCY = 4;
 
 /** A file's text for a document, or a one-line reason it has none. */
 async function fileSection(args: ReadArgs, stamp: string | undefined, maxChars: number | undefined): Promise<{ title: string; body: string }> {
