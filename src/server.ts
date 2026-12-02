@@ -2,7 +2,7 @@ import { createRequire } from 'module';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { ZodRawShape } from 'zod';
-import { assignmentTools } from './tools/dropbox.js';
+import { assignmentTools, submitTool } from './tools/dropbox.js';
 import { contentTools } from './tools/content.js';
 import { gradeTools } from './tools/grades.js';
 import { calendarTools } from './tools/calendar.js';
@@ -15,6 +15,7 @@ import { studyTools } from './tools/study.js';
 import { courseworkTools } from './tools/coursework.js';
 import { acrossTools } from './tools/across.js';
 import { driveTools } from './tools/drive.js';
+import { interactiveTools } from './tools/interactive.js';
 import { GoogleSignInNeededError, SessionExpiredError } from './session.js';
 import { registerPrompts, registerResources } from './prompts.js';
 
@@ -48,6 +49,7 @@ const readOnlyTools: Record<string, ToolDef> = {
   ...courseworkTools,
   ...acrossTools,
   ...driveTools,
+  ...interactiveTools,
 };
 
 /** First line of an error, without terminal colour codes (browser drivers add call logs and ANSI codes). */
@@ -83,11 +85,13 @@ function register(server: McpServer, name: string, tool: ToolDef): void {
 }
 
 /** Sent to every client when it connects: how the tools fit together. */
-export const INSTRUCTIONS = `Read-only access to the user's D2L Brightspace courses.
+export const INSTRUCTIONS = `Access to the user's D2L Brightspace courses: reading everything, and submitting files to assignments.
 
 How the tools fit together:
 - Find: get_active_courses (this term) gives orgUnitIds. get_course_content or list_unit_items show what a course or unit holds; get_assignments, get_announcements, get_quizzes, get_discussions list those areas; search_course finds where something is mentioned; whats_new shows recent changes across courses.
 - Read: anything with text carries a "read" ref. Pass refs to read_files (up to 20 per call) or read_file (one file, long ones in parts, or asImages=true for pictures of slides and pages). Read what is relevant rather than everything.
+- Interactive content (SCORM, e.g. Articulate Rise/Storyline; topics of kind "scorm") has no file: read it with read_interactive, using steps to go through multi-screen content.
+- Submitting: submit_assignment hands in files for real. Only use it when the user asks, after confirming the assignment and files with them.
 - Assignment guides: get_assignment (instructions, rubric, weight, attachments) + find_related (content and announcements about it) + get_assignment_submissions (feedback).
 - Google Drive: course items that link to Google Docs/Sheets/Slides/Drive files have read refs with source "google_drive"; read them like any file. list_drive_folder lists a Drive folder; search_drive searches the user's school Drive. Google sign-in is automatic; if a call fails with GOOGLE_SIGN_IN_NEEDED, call google_sign_in once, then retry.
 - Study guides: list_unit_items for the units, then read_files on the lecture slides, notes and worksheets; get_course_overview and get_quizzes for what a test covers.
@@ -97,6 +101,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
   const server = new McpServer({ name: 'd2l-brightspace', version: VERSION }, { instructions: INSTRUCTIONS });
   for (const [name, tool] of Object.entries(readOnlyTools)) register(server, name, tool);
   if (options.enableDownload ?? true) register(server, 'download_file', fileTools.download_file);
+  register(server, 'submit_assignment', submitTool(options.enableDownload ?? true));
   registerPrompts(server);
   registerResources(server);
   return server;

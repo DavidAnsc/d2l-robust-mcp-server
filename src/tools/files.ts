@@ -9,7 +9,7 @@ import { d2lHost, downloadRoot, maxFileBytes } from '../config.js';
 import { isDriveUrl } from '../drive-url.js';
 import { fetchDriveFile } from '../google.js';
 
-const MIME_BY_EXTENSION: Record<string, string> = {
+export const MIME_BY_EXTENSION: Record<string, string> = {
   '.pdf': 'application/pdf',
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   '.doc': 'application/msword',

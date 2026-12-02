@@ -64,7 +64,20 @@ describe('D2LClient auth handling', () => {
     expect(second.search).toBe('?page=2');
   });
 
-  it('only ever sends GET', async () => {
+  it('submits files as a multipart/mixed POST to mysubmissions', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 200 }));
+    await client.submitToDropbox(10, 20, [{ filename: 'essay.docx', data: Buffer.from('hello'), contentType: 'application/x-test' }], 'Here it is');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit & { headers: Record<string, string> }];
+    expect(url).toMatch(/\/d2l\/api\/le\/[\d.]+\/10\/dropbox\/folders\/20\/submissions\/mysubmissions\/$/);
+    expect(init.method).toBe('POST');
+    const boundary = init.headers['Content-Type'].match(/^multipart\/mixed; boundary=(.+)$/)![1];
+    const body = Buffer.from(init.body as Uint8Array).toString();
+    expect(body).toContain('{"Text":"Here it is","Html":null}');
+    expect(body).toContain('Content-Disposition: form-data; name=""; filename="essay.docx"\r\nContent-Type: application/x-test\r\n\r\nhello\r\n');
+    expect(body.endsWith(`--${boundary}--\r\n`)).toBe(true);
+  });
+
+  it('sends GET for everything else', async () => {
     fetchMock.mockImplementation(async () => ok({}));
     await client.whoami();
     await client.getNews(1);

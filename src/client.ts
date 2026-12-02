@@ -1,8 +1,8 @@
 /**
- * Read-only client for the Brightspace REST API.
+ * Client for the Brightspace REST API.
  *
- * Only GET is implemented, on purpose: this server never submits, posts or changes
- * anything on the school's site.
+ * Everything is a GET except submitToDropbox, the one call that changes anything on the
+ * school's site (it hands in files to an assignment).
  */
 import { clearTokenCache, getToken, getTokenExpiry } from './auth.js';
 import { API_VERSION, d2lBaseUrl, maxFileBytes } from './config.js';
@@ -77,15 +77,15 @@ export class D2LClient {
     return { data, contentType, filename };
   }
 
-  /** Send a GET, retrying once with a fresh token on 401; throws on any other failure. */
-  private async request(path: string, accept: string): Promise<Response> {
-    let response = await this.send(path, accept);
+  /** Send a request (GET unless `body` is given), retrying once with a fresh token on 401; throws on any other failure. */
+  private async request(path: string, accept: string, body?: { data: Buffer; contentType: string }): Promise<Response> {
+    let response = await this.send(path, accept, body);
 
     // 401 = the cached token went stale before its hour was up. Get a fresh one
     // from the browser session once; if that still fails, the session itself is gone.
     if (response.status === 401) {
       clearTokenCache();
-      response = await this.send(path, accept);
+      response = await this.send(path, accept, body);
       if (response.status === 401) {
         markSessionExpired();
         throw new SessionExpiredError();
@@ -101,11 +101,14 @@ export class D2LClient {
     return response;
   }
 
-  private async send(path: string, accept: string): Promise<Response> {
+  private async send(path: string, accept: string, body?: { data: Buffer; contentType: string }): Promise<Response> {
     const token = await getToken();
+    const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: accept };
+    if (body) headers['Content-Type'] = body.contentType;
     return fetch(`${d2lBaseUrl()}${path}`, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${token}`, Accept: accept },
+      method: body ? 'POST' : 'GET',
+      headers,
+      body: body ? new Uint8Array(body.data) : undefined,
     });
   }
 
@@ -120,6 +123,28 @@ export class D2LClient {
 
   getDropboxSubmissions(orgUnitId: number, folderId: number) {
     return this.get(`${le(orgUnitId)}/dropbox/folders/${folderId}/submissions/`);
+  }
+
+  /**
+   * Hand in files to an assignment as the signed-in user, with an optional comment.
+   * Brightspace takes a multipart/mixed body: the comment as JSON, then one part per file.
+   */
+  async submitToDropbox(orgUnitId: number, folderId: number, files: Array<{ filename: string; data: Buffer; contentType: string }>, comment = ''): Promise<void> {
+    const boundary = `d2lmcp${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+    const parts: Buffer[] = [
+      Buffer.from(`--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ Text: comment, Html: null })}\r\n`),
+    ];
+    for (const f of files) {
+      const name = f.filename.replace(/["\r\n\\]/g, '_');
+      parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name=""; filename="${name}"\r\nContent-Type: ${f.contentType}\r\n\r\n`));
+      parts.push(f.data, Buffer.from('\r\n'));
+    }
+    parts.push(Buffer.from(`--${boundary}--\r\n`));
+    const response = await this.request(`${le(orgUnitId)}/dropbox/folders/${folderId}/submissions/mysubmissions/`, 'application/json', {
+      data: Buffer.concat(parts),
+      contentType: `multipart/mixed; boundary=${boundary}`,
+    });
+    await response.body?.cancel().catch(() => undefined);
   }
 
   /** A file the instructor attached to an assignment. */
