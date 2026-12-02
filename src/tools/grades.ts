@@ -1,5 +1,5 @@
 import { client } from '../client.js';
-import { courseIdParam, resolveCourseId, toJson } from './common.js';
+import { courseIdParam, resolveCourseId, toJson, ToolSet } from './common.js';
 import { marshalGrades, RawGrade } from '../utils/marshal.js';
 
 export const gradeTools = {
@@ -14,4 +14,4 @@ export const gradeTools = {
       return toJson(marshalGrades(grades));
     },
   },
-};
+} satisfies ToolSet;

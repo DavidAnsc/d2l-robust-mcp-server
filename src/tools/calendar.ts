@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { client } from '../client.js';
-import { courseIdParam, resolveCourseId, toJson } from './common.js';
+import { courseIdParam, DAY_MS, resolveCourseId, toJson, ToolSet } from './common.js';
 import { marshalCalendarEvents, RawCalendarEvent } from '../utils/marshal.js';
 
 export const calendarTools = {
@@ -17,8 +17,8 @@ export const calendarTools = {
       const daysAhead = args.daysAhead ?? 30;
       
       const now = new Date();
-      const startDate = new Date(now.getTime() - daysBack * 24 * 60 * 60 * 1000);
-      const endDate = new Date(now.getTime() + daysAhead * 24 * 60 * 60 * 1000);
+      const startDate = new Date(now.getTime() - daysBack * DAY_MS);
+      const endDate = new Date(now.getTime() + daysAhead * DAY_MS);
       
       const events = await client.getMyCalendarEvents(
         orgUnitId,
@@ -28,4 +28,4 @@ export const calendarTools = {
       return toJson(marshalCalendarEvents(events));
     },
   },
-};
+} satisfies ToolSet;

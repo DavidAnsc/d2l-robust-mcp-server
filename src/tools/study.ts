@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { client } from '../client.js';
 import {
   classifyTopic,
+  eachModule,
   FlatTopic,
   findModuleById,
   findModulesByTitle,
@@ -27,6 +28,7 @@ import {
 } from '../content-tree.js';
 import { skipped, tolerant as optional } from './tolerant.js';
 import {
+  announcementText,
   formatDate,
   formatFileSize,
   formatRelativeDate,
@@ -35,14 +37,19 @@ import {
   marshalSubmissions,
   RawAnnouncement,
   RawAssignment,
+  RawGrade,
+  RawGradeCategory,
+  RawGradeObject,
   RawRubric,
   RawSubmission,
   removeEmpty,
+  RichText,
+  richText,
   rubricToMarkdown,
-  stripHtml,
 } from '../utils/marshal.js';
-import { courseIdParam, resolveCourseId, toJson } from './common.js';
-import { driveRef, topicReadRef } from './refs.js';
+import { courseIdParam, resolveCourseId, toJson, ToolSet } from './common.js';
+import { announcementAttachmentRef, assignmentAttachmentRef, driveRef, topicReadRef } from './refs.js';
+import { partsLabel } from '../extract.js';
 import { isDriveUrl } from '../drive-url.js';
 import { loadFile, ReadArgs, ReadFile } from './read.js';
 
@@ -56,10 +63,7 @@ async function fileSection(args: ReadArgs, stamp: string | undefined, maxChars: 
   const file = got.value as ReadFile | string;
   if (typeof file === 'string') return { title: '', body: `_${file}_` };
   const { extracted } = file;
-  const unit = extracted.kind === 'pdf' ? 'pages' : extracted.kind === 'pptx' ? 'slides' : extracted.kind === 'xlsx' ? 'sheets' : '';
-  const meta = [extracted.kind, formatFileSize(file.size), extracted.parts !== undefined && unit ? `${extracted.parts} ${unit}` : '']
-    .filter(Boolean)
-    .join(', ');
+  const meta = [extracted.kind, formatFileSize(file.size), partsLabel(extracted)].filter(Boolean).join(', ');
   let body = extracted.image ? `_(Image file: open it with read_file to see it.)_` : extracted.text.trim() || '_(no text)_';
   if (maxChars && body.length > maxChars) {
     body = `${body.slice(0, maxChars)}\n\n_(Cut at ${maxChars} characters of ${extracted.text.length}; read_file has the rest.)_`;
@@ -123,46 +127,36 @@ export function linksToAssignment(t: RawTocTopic, assignmentId: number): boolean
   return new RegExp(`(?:[?&](?:db|folderId|id)=|/folders?/)${assignmentId}(?:\\D|$)`).test(t.Url || '');
 }
 
+/**
+ * Course content about an assignment, in three groups that don't overlap:
+ *  - linked: the course's link(s) to the assignment itself;
+ *  - named: items whose title names it;
+ *  - nearby: other items in the same module as a link (often notes or templates for it).
+ */
+export function relatedTopics(all: FlatTopic[], assignmentId: number, patterns: RegExp[]) {
+  const linked = all.filter((f) => linksToAssignment(f.topic, assignmentId));
+  const linkedModules = new Set(linked.map((f) => f.moduleId));
+  const named = all.filter((f) => !linked.includes(f) && mentions(f.topic.Title, patterns));
+  const nearby = all.filter((f) => linkedModules.has(f.moduleId) && !linked.includes(f) && !named.includes(f));
+  return { linked, named, nearby };
+}
+
 // ---------------------------------------------------------------------------------------------
 // get_assignment_bundle
 // ---------------------------------------------------------------------------------------------
-
-interface RawGradeObject {
-  Id: number;
-  Name: string;
-  CategoryId?: number | null;
-  Weight?: number | null;
-  MaxPoints?: number | null;
-  IsBonus?: boolean;
-  ExcludeFromFinalGradeCalculation?: boolean;
-  Description?: { Text?: string; Html?: string } | null;
-}
-
-interface RawGradeCategory {
-  Id: number;
-  Name: string;
-  Weight?: number | null;
-  MaxPoints?: number | null;
-}
-
-interface RawGradeValue {
-  GradeObjectIdentifier?: string;
-  GradeObjectName: string;
-  PointsNumerator: number | null;
-  PointsDenominator: number | null;
-  DisplayedGrade: string | null;
-  Comments?: { Text?: string; Html?: string };
-}
 
 interface RawPost {
   PostId: number;
   ThreadId?: number;
   Subject?: string;
-  Message?: { Text?: string; Html?: string };
+  Message?: RichText;
   PostingUserDisplayName?: string;
   DatePosted?: string;
   IsDeleted?: boolean;
 }
+
+/** A discussion post's subject and message as one plain text. */
+const postText = (p: RawPost): string => `${p.Subject ?? ''}\n${richText(p.Message)}`;
 
 interface BundleArgs {
   orgUnitId?: number;
@@ -193,7 +187,7 @@ export async function buildAssignmentBundle(args: BundleArgs): Promise<string> {
     includeRelated ? optional(() => getToc(course)) : skipped<RawTocModule[]>(),
     raw.GradeItemId ? optional(async () => (await client.getGradeObjects(course)) as RawGradeObject[]) : skipped<RawGradeObject[]>(),
     raw.GradeItemId ? optional(async () => (await client.getGradeCategories(course)) as RawGradeCategory[]) : skipped<RawGradeCategory[]>(),
-    raw.GradeItemId ? optional(async () => (await client.getMyGradeValues(course)) as RawGradeValue[]) : skipped<RawGradeValue[]>(),
+    raw.GradeItemId ? optional(async () => (await client.getMyGradeValues(course)) as RawGrade[]) : skipped<RawGrade[]>(),
     raw.Assessment?.Rubrics?.length ? skipped<RawRubric[]>() : optional(async () => (await client.getRubrics(course, 'Dropbox', id)) as RawRubric[]),
   ]);
 
@@ -236,7 +230,7 @@ export async function buildAssignmentBundle(args: BundleArgs): Promise<string> {
     out.push('## Attached files', '');
     const sections = await mapLimit(raw.Attachments, CONCURRENCY, async (f) => {
       if (!includeFiles || f.FileId === undefined) return `### ${f.FileName} (fileId ${f.FileId})\n\n_(Read with read_file source=assignment_attachment.)_`;
-      const s = await fileSection({ source: 'assignment_attachment', orgUnitId: course, assignmentId: id, fileId: f.FileId }, 'by-file-id', undefined);
+      const s = await fileSection(assignmentAttachmentRef(course, id, f.FileId), 'by-file-id', undefined);
       return `### ${s.title || f.FileName} (fileId ${f.FileId})\n\n${s.body}`;
     });
     out.push(...sections.flatMap((s) => [s, '']));
@@ -253,13 +247,8 @@ export async function buildAssignmentBundle(args: BundleArgs): Promise<string> {
 
   // Related course content.
   if (includeRelated && toc.value) {
-    const all = walkToc(toc.value);
-    const linked = all.filter((f) => linksToAssignment(f.topic, id));
-    const linkedModules = new Set(linked.map((f) => f.moduleId));
-    const named = all.filter((f) => !linked.includes(f) && mentions(f.topic.Title, patterns));
-    const siblings = all.filter(
-      (f) => linkedModules.has(f.moduleId) && !linked.includes(f) && !named.includes(f) && READABLE_KINDS.has(f.kind)
-    );
+    const { linked, named, nearby } = relatedTopics(walkToc(toc.value), id, patterns);
+    const siblings = nearby.filter((f) => READABLE_KINDS.has(f.kind));
     const related = [...named, ...siblings].filter((f) => READABLE_KINDS.has(f.kind)).slice(0, 8);
 
     out.push('## Related course content', '');
@@ -286,12 +275,12 @@ export async function buildAssignmentBundle(args: BundleArgs): Promise<string> {
   }
 
   // Announcements.
-  const relevantNews = (news.value ?? []).filter((n) => mentions(`${n.Title}\n${n.Body?.Text || stripHtml(n.Body?.Html)}`, patterns));
+  const relevantNews = (news.value ?? []).filter((n) => mentions(announcementText(n), patterns));
   out.push('## Announcements that mention it', '');
   if (news.error) out.push(`_(Announcements: ${news.error}.)_`, '');
   else if (!relevantNews.length) out.push('_(None found.)_', '');
   for (const n of relevantNews) {
-    out.push(`### ${n.Title} (${formatDate(n.CreatedDate)}, id ${n.Id})`, '', stripHtml(n.Body?.Text || n.Body?.Html), '');
+    out.push(`### ${n.Title} (${formatDate(n.CreatedDate)}, id ${n.Id})`, '', richText(n.Body), '');
     if (n.Attachments?.length) out.push(`Attachments: ${n.Attachments.map((f) => `${f.FileName} (fileId ${f.FileId})`).join(', ')}`, '');
   }
 
@@ -335,13 +324,11 @@ async function discussionMentions(course: number, patterns: RegExp[]): Promise<s
   const lists = await mapLimit(topics.slice(0, 40), CONCURRENCY, async ({ forum, topic }) => {
     const posts = await optional(async () => (await client.getTopicPosts(course, forum.ForumId, topic.TopicId)) as RawPost[]);
     return (posts.value ?? [])
-      .filter((p) => !p.IsDeleted && mentions(`${p.Subject ?? ''}\n${p.Message?.Text || stripHtml(p.Message?.Html)}`, patterns))
-      .map(
-        (p) =>
-          `### ${forum.Name} > ${topic.Name}: ${p.Subject || '(no subject)'}\n${p.PostingUserDisplayName ?? 'Someone'}, ${formatDate(p.DatePosted)}\n\n${(
-            p.Message?.Text || stripHtml(p.Message?.Html)
-          ).trim()}`
-      );
+      .filter((p) => !p.IsDeleted && mentions(postText(p), patterns))
+      .map((p) => {
+        const heading = `### ${forum.Name} > ${topic.Name}: ${p.Subject || '(no subject)'}`;
+        return `${heading}\n${p.PostingUserDisplayName ?? 'Someone'}, ${formatDate(p.DatePosted)}\n\n${richText(p.Message)}`;
+      });
   });
   return lists.flat();
 }
@@ -434,17 +421,15 @@ export async function buildUnitMaterials(args: UnitArgs): Promise<string> {
   // Module descriptions often hold the week's learning outcomes: keep them.
   const describedModules = new Map<string, string>();
   for (const u of units) {
-    const visit = (m: RawTocModule, parents: string[]) => {
-      const d = moduleDescription(m);
-      if (d) describedModules.set([...parents, m.Title].join(' > '), d);
-      for (const c of m.Modules ?? []) visit(c, [...parents, m.Title]);
-    };
-    visit(u.module, u.parents);
+    eachModule([u.module], u.parents, ({ module, parents }) => {
+      const d = moduleDescription(module);
+      if (d) describedModules.set([...parents, module.Title].join(' > '), d);
+    });
   }
 
   const sections = await mapLimit(items, CONCURRENCY, async (f) => {
     const heading = `### ${f.topic.Title} (${f.kind}, topicId ${f.topic.TopicId})`;
-    const description = stripHtml(f.topic.Description?.Text || f.topic.Description?.Html);
+    const description = richText(f.topic.Description);
     const desc = description ? `${description}\n\n` : '';
     if (!READABLE_KINDS.has(f.kind)) {
       const where = f.topic.Url ? ` Address: ${f.topic.Url}` : '';
@@ -481,7 +466,7 @@ export function itemSummary(course: number, f: FlatTopic, extra: Record<string, 
     where: f.path.join(' > '),
     topicId: f.topic.TopicId,
     lastModified: formatDate(f.topic.LastModifiedDate),
-    description: stripHtml(f.topic.Description?.Text || f.topic.Description?.Html) || null,
+    description: richText(f.topic.Description) || null,
     ...extra,
     read: readable ? topicReadRef(course, f.topic) : undefined,
     url: !readable ? f.topic.Url || null : null,
@@ -500,11 +485,10 @@ export async function listUnitItems(args: UnitArgs) {
 
   const modules: Array<Record<string, unknown>> = [];
   for (const u of units) {
-    const visit = (m: RawTocModule, parents: string[]) => {
-      modules.push(removeEmpty({ moduleId: m.ModuleId, path: [...parents, m.Title].join(' > '), description: moduleDescription(m) || null }));
-      for (const c of m.Modules ?? []) visit(c, [...parents, m.Title]);
-    };
-    visit(u.module, u.parents);
+    eachModule([u.module], u.parents, ({ module, parents }) => {
+      const path = [...parents, module.Title].join(' > ');
+      modules.push(removeEmpty({ moduleId: module.ModuleId, path, description: moduleDescription(module) || null }));
+    });
   }
   return {
     course,
@@ -533,21 +517,17 @@ export async function findRelated(args: RelatedArgs) {
   const patterns = mentionPatterns(raw.Name);
   const [toc, news] = await Promise.all([optional(() => getToc(course)), optional(async () => (await client.getNews(course)) as RawAnnouncement[])]);
 
-  const all = walkToc(toc.value ?? []);
-  const linked = all.filter((f) => linksToAssignment(f.topic, args.assignmentId));
-  const linkedModules = new Set(linked.map((f) => f.moduleId));
-  const named = all.filter((f) => !linked.includes(f) && mentions(f.topic.Title, patterns));
-  const nearby = all.filter((f) => linkedModules.has(f.moduleId) && !linked.includes(f) && !named.includes(f));
+  const { linked, named, nearby } = relatedTopics(walkToc(toc.value ?? []), args.assignmentId, patterns);
 
   const announcements = (news.value ?? [])
-    .filter((n) => mentions(`${n.Title}\n${n.Body?.Text || stripHtml(n.Body?.Html)}`, patterns))
+    .filter((n) => mentions(announcementText(n), patterns))
     .map((n) =>
       removeEmpty({
         announcementId: n.Id,
         title: n.Title,
         date: formatDate(n.CreatedDate),
-        body: stripHtml(n.Body?.Text || n.Body?.Html),
-        attachments: n.Attachments?.map((f) => ({ name: f.FileName, read: { source: 'announcement_attachment', orgUnitId: course, announcementId: n.Id, fileId: f.FileId } })),
+        body: richText(n.Body),
+        attachments: n.Attachments?.map((f) => ({ name: f.FileName, read: announcementAttachmentRef(course, n.Id, f.FileId!) })),
       })
     );
 
@@ -606,4 +586,4 @@ export const studyTools = {
     },
     handler: async (args: RelatedArgs) => toJson(await findRelated(args)),
   },
-};
+} satisfies ToolSet;

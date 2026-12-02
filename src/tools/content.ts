@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { client } from '../client.js';
-import { courseIdParam, resolveCourseId, toJson } from './common.js';
+import { courseIdParam, resolveCourseId, toJson, ToolSet } from './common.js';
 import { marshalTopic, RawTopic, removeEmpty, formatDate } from '../utils/marshal.js';
 import { classifyTopic, findModuleById, getToc, moduleDescription, READABLE_KINDS, RawTocModule, RawTocTopic, walkModule } from '../content-tree.js';
 import { topicReadRef } from './refs.js';
@@ -84,4 +84,4 @@ export const contentTools = {
       return toJson({ path: [...found.parents, found.module.Title].join(' > '), ...moduleTree(course, found.module) });
     },
   },
-};
+} satisfies ToolSet;

@@ -120,8 +120,9 @@ export function googleEmail(env: NodeJS.ProcessEnv = process.env): string | unde
   return env.D2L_GOOGLE_EMAIL?.trim() || env.D2L_USERNAME?.trim() || undefined;
 }
 
-function envFlag(name: string): boolean | undefined {
-  const v = process.env[name]?.toLowerCase();
+/** An on/off setting: "true"/"1" is true, "false"/"0" is false, anything else (or unset) undefined. */
+function envFlag(name: string, env: NodeJS.ProcessEnv = process.env): boolean | undefined {
+  const v = env[name]?.toLowerCase();
   if (v === 'true' || v === '1') return true;
   if (v === 'false' || v === '0') return false;
   return undefined;
@@ -165,15 +166,14 @@ export function httpConfig(env: NodeJS.ProcessEnv = process.env): HttpConfig {
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error(`Invalid D2L_HTTP_PORT: ${env.D2L_HTTP_PORT}`);
   }
-  const download = env.D2L_HTTP_ENABLE_DOWNLOAD?.toLowerCase();
   return {
     host: env.D2L_HTTP_HOST || '127.0.0.1',
     port,
     token: env.D2L_HTTP_TOKEN || undefined,
     allowNoAuth: env.D2L_HTTP_ALLOW_NO_AUTH === 'true',
-    enableDownload: download === 'true' || download === '1',
-    allowSessionPush: !['false', '0'].includes(env.D2L_HTTP_ALLOW_SESSION_PUSH?.toLowerCase() ?? ''),
-    oauth: ['true', '1'].includes(env.D2L_OAUTH?.toLowerCase() ?? ''),
+    enableDownload: envFlag('D2L_HTTP_ENABLE_DOWNLOAD', env) === true,
+    allowSessionPush: envFlag('D2L_HTTP_ALLOW_SESSION_PUSH', env) !== false,
+    oauth: envFlag('D2L_OAUTH', env) === true,
     publicUrl: env.D2L_PUBLIC_URL?.replace(/\/+$/, '') || undefined,
     oauthStatePath: env.D2L_OAUTH_STATE || undefined,
   };
@@ -234,10 +234,22 @@ export function chromedriverPath(
   return undefined;
 }
 
+const MB = 1024 * 1024;
+
+/** A size setting in megabytes, as bytes; `fallbackMb` when unset or not a positive number. */
+function envMegabytes(name: string, fallbackMb: number): number {
+  const mb = Number(process.env[name] || fallbackMb);
+  return (Number.isFinite(mb) && mb > 0 ? mb : fallbackMb) * MB;
+}
+
 /** Largest file read_file will fetch, in bytes (D2L_MAX_FILE_MB, default 50). */
 export function maxFileBytes(): number {
-  const mb = Number(process.env.D2L_MAX_FILE_MB || '50');
-  return (Number.isFinite(mb) && mb > 0 ? mb : 50) * 1024 * 1024;
+  return envMegabytes('D2L_MAX_FILE_MB', 50);
+}
+
+/** The error for a file over D2L_MAX_FILE_MB. `name` says which file, when there are several. */
+export function fileTooLargeError(name = 'File'): Error {
+  return new Error(`${name} is over the ${maxFileBytes() / MB} MB limit (D2L_MAX_FILE_MB).`);
 }
 
 /** When set, download_file only writes inside this folder. */
@@ -257,8 +269,7 @@ export function cacheDir(): string | undefined {
 
 /** Most disk the text cache may use (D2L_CACHE_MAX_MB, default 200). */
 export function cacheMaxBytes(): number {
-  const mb = Number(process.env.D2L_CACHE_MAX_MB || '200');
-  return (Number.isFinite(mb) && mb > 0 ? mb : 200) * 1024 * 1024;
+  return envMegabytes('D2L_CACHE_MAX_MB', 200);
 }
 
 /**

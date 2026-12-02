@@ -18,6 +18,14 @@ export function stripHtml(html: string | null | undefined): string {
     .trim();
 }
 
+/** Brightspace's rich-text shape: a plain-text copy, an HTML copy, or both. */
+export type RichText = { Text?: string; Html?: string } | null | undefined;
+
+/** A rich-text field as plain text (the Text copy if there is one, else the HTML stripped), or ''. */
+export function richText(value: RichText): string {
+  return stripHtml(value?.Text || value?.Html);
+}
+
 /**
  * A readable date with its time zone named, e.g. "Mon, Nov 24, 2025, 5:00 PM GMT".
  * Shown in D2L_TIMEZONE if set, else the machine's zone. The zone is always printed,
@@ -111,13 +119,40 @@ export function marshalFiles(files: RawFile[] | null | undefined): MarshalledFil
 }
 
 // ============= GRADES =============
+/** One of your grade values (grades/values/myGradeValues, or grades/final/values/myGradeValue). */
 export interface RawGrade {
+  /** The grade item's id, as a string. */
+  GradeObjectIdentifier?: string;
+  GradeObjectName: string;
   PointsNumerator: number | null;
   PointsDenominator: number | null;
-  GradeObjectName: string;
+  WeightedNumerator?: number | null;
+  WeightedDenominator?: number | null;
   DisplayedGrade: string | null;
-  Comments?: { Text: string; Html: string };
-  LastModified: string | null;
+  Comments?: { Text?: string; Html?: string };
+  LastModified?: string | null;
+}
+
+/** A grade item (a column in the gradebook), from grades/. */
+export interface RawGradeObject {
+  Id: number;
+  Name: string;
+  CategoryId?: number | null;
+  Weight?: number | null;
+  MaxPoints?: number | null;
+  IsBonus?: boolean;
+  ExcludeFromFinalGradeCalculation?: boolean;
+  GradeType?: string;
+  Description?: RichText;
+}
+
+/** A gradebook category, from grades/categories/. */
+export interface RawGradeCategory {
+  Id: number;
+  Name: string;
+  Weight?: number | null;
+  MaxPoints?: number | null;
+  ExcludeFromFinalGrade?: boolean;
 }
 
 export interface MarshalledGrade {
@@ -157,6 +192,11 @@ export interface MarshalledAnnouncement {
   body: string;
   date: string | null;
   attachments?: MarshalledFile[];
+}
+
+/** An announcement's title and body as one plain text, for searching it. */
+export function announcementText(a: RawAnnouncement): string {
+  return `${a.Title}\n${richText(a.Body)}`;
 }
 
 export function marshalAnnouncements(announcements: RawAnnouncement[]): MarshalledAnnouncement[] {
@@ -308,7 +348,7 @@ export function marshalRubric(r: RawRubric): MarshalledRubric {
           return removeEmpty({
             level: l.Name,
             points: points ?? undefined,
-            description: stripHtml(cell?.Description?.Text || cell?.Description?.Html) || undefined,
+            description: richText(cell?.Description) || undefined,
           }) as { level: string; points?: number; description?: string };
         }),
       });
@@ -316,13 +356,13 @@ export function marshalRubric(r: RawRubric): MarshalledRubric {
   }
   return removeEmpty({
     name: r.Name,
-    description: stripHtml(r.Description?.Text || r.Description?.Html) || undefined,
+    description: richText(r.Description) || undefined,
     criteria,
     overallLevels: r.OverallLevels?.length
       ? r.OverallLevels.map((l) => removeEmpty({
           level: l.Name,
           from: l.RangeStart ?? undefined,
-          description: stripHtml(l.Description?.Text || l.Description?.Html) || undefined,
+          description: richText(l.Description) || undefined,
         }) as { level: string; from?: number; description?: string })
       : undefined,
   }) as MarshalledRubric;
@@ -401,7 +441,7 @@ export function marshalAssignment(a: RawAssignment): MarshalledAssignment {
     dueDate: formatDate(a.DueDate),
     dueDateRelative: formatRelativeDate(a.DueDate),
     points: a.Assessment?.ScoreDenominator ?? 0,
-    instructions: stripHtml(a.CustomInstructions?.Text || a.CustomInstructions?.Html) || null,
+    instructions: richText(a.CustomInstructions) || null,
     attachments: marshalFiles(a.Attachments),
     links: a.LinkAttachments?.length > 0
       ? a.LinkAttachments.map((l) => ({ name: l.LinkName, url: l.Href }))
@@ -483,7 +523,7 @@ export function marshalSubmissions(submissions: RawSubmission[]): MarshalledSubm
       files: marshalFiles(latest?.Files) ?? [],
       comment: latest?.Comment?.Text?.trim() || null,
       grade: s.Feedback?.Score ?? null,
-      feedback: stripHtml(s.Feedback?.Feedback?.Text || s.Feedback?.Feedback?.Html) || null,
+      feedback: richText(s.Feedback?.Feedback) || null,
       feedbackFiles: marshalFiles(s.Feedback?.Files),
       earlierAttempts: attempts.length > 1
         ? attempts.slice(1).map((a) => removeEmpty({
@@ -498,68 +538,6 @@ export function marshalSubmissions(submissions: RawSubmission[]): MarshalledSubm
 }
 
 // ============= COURSE CONTENT =============
-export interface RawContentModule {
-  ModuleId: number;
-  Title: string;
-  Description?: { Text: string; Html: string };
-  Topics?: RawContentTopic[];
-  Modules?: RawContentModule[];
-}
-
-export interface RawContentTopic {
-  TopicId: number;
-  Title: string;
-  Url?: string;
-  TypeIdentifier?: string;
-}
-
-export interface MarshalledModule {
-  id: number;
-  title: string;
-  description: string | null;
-  topics?: MarshalledTopic[];
-  modules?: MarshalledModule[];
-}
-
-export interface MarshalledTopic {
-  id: number;
-  title: string;
-  url: string | null;
-  type: string | null;
-}
-
-export function marshalContentModules(modules: RawContentModule[]): MarshalledModule[] {
-  return modules.map((m) => marshalContentModule(m));
-}
-
-export function marshalContentModule(m: RawContentModule): MarshalledModule {
-  return removeEmpty({
-    id: m.ModuleId,
-    title: m.Title,
-    description: stripHtml(m.Description?.Text || m.Description?.Html) || null,
-    topics: m.Topics?.map((t) => removeEmpty({
-      id: t.TopicId,
-      title: t.Title,
-      url: t.Url || null,
-      type: t.TypeIdentifier || null,
-    })) as MarshalledTopic[] | undefined,
-    modules: m.Modules?.length ? marshalContentModules(m.Modules) : undefined,
-  }) as MarshalledModule;
-}
-
-// For TOC which has a different structure
-export interface RawTocModule {
-  ModuleId: number;
-  Title: string;
-  Description?: { Text: string; Html: string };
-  Topics?: RawContentTopic[];
-  Modules?: RawTocModule[];
-}
-
-export function marshalToc(toc: { Modules: RawTocModule[] }): MarshalledModule[] {
-  return marshalContentModules(toc.Modules || []);
-}
-
 export interface RawTopic {
   TopicId: number;
   Title: string;
@@ -583,7 +561,7 @@ export function marshalTopic(t: RawTopic): MarshalledTopicDetail {
   return removeEmpty({
     id: t.TopicId,
     title: t.Title,
-    description: stripHtml(t.Description?.Text || t.Description?.Html) || null,
+    description: richText(t.Description) || null,
     url: t.Url || null,
     type: t.TypeIdentifier || null,
   }) as MarshalledTopicDetail;

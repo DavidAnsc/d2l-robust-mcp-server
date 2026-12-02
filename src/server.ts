@@ -1,7 +1,6 @@
 import { createRequire } from 'module';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { ZodRawShape } from 'zod';
 import { assignmentTools, submitTool } from './tools/dropbox.js';
 import { contentTools } from './tools/content.js';
 import { gradeTools } from './tools/grades.js';
@@ -10,7 +9,8 @@ import { newsTools } from './tools/news.js';
 import { enrollmentTools } from './tools/enrollments.js';
 import { fileTools } from './tools/files.js';
 import { sessionTools } from './tools/session.js';
-import { readTools, ToolContent } from './tools/read.js';
+import { readTools } from './tools/read.js';
+import type { ToolDef, ToolSet } from './tools/common.js';
 import { studyTools } from './tools/study.js';
 import { courseworkTools } from './tools/coursework.js';
 import { acrossTools } from './tools/across.js';
@@ -27,16 +27,8 @@ export interface ServerOptions {
   enableDownload?: boolean;
 }
 
-interface ToolDef {
-  description: string;
-  schema: ZodRawShape;
-  // Each module types its own args; the SDK validates them against `schema` before the call.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  handler: (args: any) => Promise<string | ToolContent[]>;
-}
-
 /** Every tool that only reads from Brightspace. */
-const readOnlyTools: Record<string, ToolDef> = {
+const readOnlyTools: ToolSet = {
   ...assignmentTools,
   ...contentTools,
   ...gradeTools,

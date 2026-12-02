@@ -4,7 +4,7 @@
  */
 import { isDriveUrl } from './drive-url.js';
 import { client } from './client.js';
-import { stripHtml } from './utils/marshal.js';
+import { richText } from './utils/marshal.js';
 
 export interface RawTocTopic {
   TopicId: number;
@@ -136,7 +136,8 @@ export interface FoundModule {
   parents: string[];
 }
 
-function eachModule(mods: RawTocModule[], parents: string[], visit: (f: FoundModule) => void): void {
+/** Visit every module in `mods` and below, parents before children, with the titles above each. */
+export function eachModule(mods: RawTocModule[], parents: string[], visit: (f: FoundModule) => void): void {
   for (const m of mods) {
     visit({ module: m, parents });
     eachModule(m.Modules ?? [], [...parents, m.Title], visit);
@@ -172,7 +173,7 @@ export function findModulesByTitle(toc: RawTocModule[], query: string): FoundMod
 
 /** A module's description as plain text, or ''. */
 export function moduleDescription(m: { Description?: { Text?: string; Html?: string } | null }): string {
-  return stripHtml(m.Description?.Text || m.Description?.Html);
+  return richText(m.Description);
 }
 
 /**

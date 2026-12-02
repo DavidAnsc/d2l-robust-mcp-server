@@ -5,7 +5,7 @@
  * school's site (it hands in files to an assignment).
  */
 import { clearTokenCache, getToken, getTokenExpiry } from './auth.js';
-import { API_VERSION, d2lBaseUrl, maxFileBytes } from './config.js';
+import { API_VERSION, d2lBaseUrl, fileTooLargeError, maxFileBytes } from './config.js';
 import { markSessionExpired, markSessionValid, SessionExpiredError } from './session.js';
 
 const le = (orgUnitId: number) => `/d2l/api/le/${API_VERSION.le}/${orgUnitId}`;
@@ -90,9 +90,7 @@ export class D2LClient {
       throw new Error(`File is ${(declared / 1048576).toFixed(1)} MB, over the ${limit / 1048576} MB limit (D2L_MAX_FILE_MB).`);
     }
     const data = Buffer.from(await response.arrayBuffer());
-    if (data.length > limit) {
-      throw new Error(`File is over the ${limit / 1048576} MB limit (D2L_MAX_FILE_MB).`);
-    }
+    if (data.length > limit) throw fileTooLargeError();
     const contentType = response.headers.get('content-type') || 'application/octet-stream';
     const filename = filenameFromDisposition(response.headers.get('content-disposition') || '');
     return { data, contentType, filename };
@@ -302,17 +300,10 @@ export class D2LClient {
     return this.get(`${le(orgUnitId)}/grades/categories/`);
   }
 
-  // Calendar (an ObjectListPage: follow `Next` until it is empty)
+  // Calendar
   async getMyCalendarEvents(orgUnitId: number, startDateTime: string, endDateTime: string) {
     const params = new URLSearchParams({ startDateTime, endDateTime });
-    let path: string | null = `${le(orgUnitId)}/calendar/events/myEvents/?${params}`;
-    const objects: unknown[] = [];
-    for (let page = 0; path && page < MAX_PAGES; page++) {
-      const res: { Objects?: unknown[]; Next?: string | null } = await this.get(path);
-      objects.push(...(res.Objects ?? []));
-      path = res.Next ? toApiPath(res.Next) : null;
-    }
-    return { Objects: objects };
+    return { Objects: await this.getAllObjects(`${le(orgUnitId)}/calendar/events/myEvents/?${params}`) };
   }
 
   // Announcements

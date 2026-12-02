@@ -7,14 +7,23 @@
 import { z } from 'zod';
 import { client } from '../client.js';
 import { getToc, mapLimit, walkToc } from '../content-tree.js';
-import { formatDate, formatRelativeDate, marshalCalendarEvents, RawCalendarEvent, removeEmpty, stripHtml } from '../utils/marshal.js';
-import { courseIdParam, resolveCourseId, toJson } from './common.js';
+import {
+  formatDate,
+  formatRelativeDate,
+  marshalCalendarEvents,
+  RawCalendarEvent,
+  RawGrade,
+  RawGradeCategory,
+  RawGradeObject,
+  removeEmpty,
+  RichText,
+  richText as text,
+} from '../utils/marshal.js';
+import { courseIdParam, DAY_MS, resolveCourseId, toJson, ToolSet } from './common.js';
 import { docKey, pagedDocument, pageParams } from './paged.js';
 import { loadFile } from './read.js';
+import { overviewRef, topicRef } from './refs.js';
 import { tolerant } from './tolerant.js';
-
-type RichText = { Text?: string; Html?: string } | null | undefined;
-const text = (t: RichText) => stripHtml(t?.Text || t?.Html);
 
 // ---------------------------------------------------------------------------------------------
 // Quizzes
@@ -73,7 +82,7 @@ async function quizzesFromElsewhere(course: number) {
     tolerant(() => getToc(course)),
     tolerant(
       async () =>
-        (await client.getMyCalendarEvents(course, new Date(now - 180 * 864e5).toISOString(), new Date(now + 180 * 864e5).toISOString())) as {
+        (await client.getMyCalendarEvents(course, new Date(now - 180 * DAY_MS).toISOString(), new Date(now + 180 * DAY_MS).toISOString())) as {
           Objects: RawCalendarEvent[];
         }
     ),
@@ -154,36 +163,7 @@ export function postsToMarkdown(posts: RawPost[], maxPosts: number): string {
 // Grades
 // ---------------------------------------------------------------------------------------------
 
-interface RawGradeObject {
-  Id: number;
-  Name: string;
-  CategoryId?: number | null;
-  Weight?: number | null;
-  MaxPoints?: number | null;
-  IsBonus?: boolean;
-  ExcludeFromFinalGradeCalculation?: boolean;
-  GradeType?: string;
-}
-
-interface RawGradeCategory {
-  Id: number;
-  Name: string;
-  Weight?: number | null;
-  MaxPoints?: number | null;
-  ExcludeFromFinalGrade?: boolean;
-}
-
-interface RawGradeValue {
-  GradeObjectIdentifier?: string;
-  GradeObjectName: string;
-  PointsNumerator: number | null;
-  PointsDenominator: number | null;
-  WeightedNumerator?: number | null;
-  WeightedDenominator?: number | null;
-  DisplayedGrade: string | null;
-}
-
-export function gradeBreakdown(objects: RawGradeObject[], categories: RawGradeCategory[], values: RawGradeValue[]) {
+export function gradeBreakdown(objects: RawGradeObject[], categories: RawGradeCategory[], values: RawGrade[]) {
   const valueFor = (id: number) => values.find((v) => Number(v.GradeObjectIdentifier) === id);
   const item = (g: RawGradeObject) => {
     const v = valueFor(g.Id);
@@ -237,10 +217,10 @@ export async function buildOverview(course: number, includeText: boolean): Promi
     out.push(text(overview.value?.Description) || '_(Empty.)_', '');
     if (overview.value?.HasAttachment) {
       if (includeText) {
-        const f = await tolerant(() => loadFile({ source: 'overview_attachment', orgUnitId: course }));
+        const f = await tolerant(() => loadFile(overviewRef(course)));
         if (f.value && typeof f.value !== 'string') out.push(`### Attached file: ${f.value.filename}`, '', f.value.extracted.text, '');
         else out.push(`_(Overview attachment: ${f.error ?? f.value}.)_`, '');
-      } else out.push(`_(Has an attached file, read: ${JSON.stringify({ source: 'overview_attachment', orgUnitId: course })})_`, '');
+      } else out.push(`_(Has an attached file, read: ${JSON.stringify(overviewRef(course))})_`, '');
     }
   }
 
@@ -248,14 +228,14 @@ export async function buildOverview(course: number, includeText: boolean): Promi
   out.push('## Syllabus-like items in the content', '');
   if (!candidates.length) out.push('_(No content items are titled like a syllabus or outline.)_', '');
   for (const f of candidates) {
-    const ref = f.kind === 'file' || f.kind === 'page' ? ` read: ${JSON.stringify({ source: 'topic', orgUnitId: course, topicId: f.topic.TopicId })}` : '';
+    const ref = f.kind === 'file' || f.kind === 'page' ? ` read: ${JSON.stringify(topicRef(course, f.topic.TopicId))}` : '';
     out.push(`- [${f.kind}] ${f.path.join(' > ')} > ${f.topic.Title} (topicId ${f.topic.TopicId})${ref}`);
   }
   out.push('');
   if (includeText) {
     const picked = candidates.filter((c) => c.kind === 'file' || c.kind === 'page').slice(0, 3);
     const loaded = await Promise.all(
-      picked.map((f) => tolerant(() => loadFile({ source: 'topic', orgUnitId: course, topicId: f.topic.TopicId }, { stamp: f.topic.LastModifiedDate ?? undefined })))
+      picked.map((f) => tolerant(() => loadFile(topicRef(course, f.topic.TopicId), { stamp: f.topic.LastModifiedDate ?? undefined })))
     );
     picked.forEach((f, i) => {
       const got = loaded[i];
@@ -370,8 +350,8 @@ export const courseworkTools = {
       const [objects, categories, values, final] = await Promise.all([
         tolerant(async () => (await client.getGradeObjects(course)) as RawGradeObject[]),
         tolerant(async () => (await client.getGradeCategories(course)) as RawGradeCategory[]),
-        tolerant(async () => (await client.getMyGradeValues(course)) as RawGradeValue[]),
-        tolerant(async () => (await client.getMyFinalGrade(course)) as RawGradeValue),
+        tolerant(async () => (await client.getMyGradeValues(course)) as RawGrade[]),
+        tolerant(async () => (await client.getMyFinalGrade(course)) as RawGrade),
       ]);
       if (objects.error && values.error) throw new Error(`Grades are ${objects.error}.`);
       const breakdown = gradeBreakdown(objects.value ?? [], categories.value ?? [], values.value ?? []);
@@ -421,4 +401,4 @@ export const courseworkTools = {
       return toJson(out);
     },
   },
-};
+} satisfies ToolSet;
