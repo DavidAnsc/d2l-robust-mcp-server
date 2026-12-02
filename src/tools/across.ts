@@ -17,15 +17,14 @@ import {
   RawAssignment,
   RawCalendarEvent,
   RawEnrollment,
-  stripHtml,
+  RawGrade,
+  richText,
 } from '../utils/marshal.js';
-import { courseIdParam, resolveCourseId, toJson } from './common.js';
+import { courseIdParam, DAY_MS, resolveCourseId, toJson, ToolSet } from './common.js';
 import { docKey, pagedDocument, pageParams } from './paged.js';
 import { loadFile } from './read.js';
 import { topicReadRef } from './refs.js';
 import { tolerant } from './tolerant.js';
-
-const DAY = 864e5;
 
 // ---------------------------------------------------------------------------------------------
 // Active courses
@@ -55,8 +54,8 @@ interface RawOffering {
  */
 export function currentByDates(start: string | null | undefined, end: string | null | undefined, now = Date.now()): boolean | undefined {
   if (!start && !end) return undefined;
-  if (end && new Date(end).getTime() < now - 14 * DAY) return false;
-  if (start && new Date(start).getTime() > now + 30 * DAY) return false;
+  if (end && new Date(end).getTime() < now - 14 * DAY_MS) return false;
+  if (start && new Date(start).getTime() > now + 30 * DAY_MS) return false;
   return true;
 }
 
@@ -94,7 +93,7 @@ export async function activeCourses(now = Date.now()): Promise<ActiveCourse[]> {
     // No dates anywhere: use whether you've opened it recently (or never, for a brand-new course).
     const last = e.Access.LastAccessed ? new Date(e.Access.LastAccessed).getTime() : undefined;
     if (last === undefined) return { ...withDates, basis: 'no course dates and never opened; may be new (set D2L_ACTIVE_COURSES to be exact)' };
-    if (last > now - 150 * DAY) return { ...withDates, basis: 'no course dates; opened in the last 5 months' };
+    if (last > now - 150 * DAY_MS) return { ...withDates, basis: 'no course dates; opened in the last 5 months' };
     return null;
   });
   return decided.filter((c): c is ActiveCourse => c !== null);
@@ -104,22 +103,13 @@ export async function activeCourses(now = Date.now()): Promise<ActiveCourse[]> {
 // What's new
 // ---------------------------------------------------------------------------------------------
 
-interface RawGradeValue {
-  GradeObjectName: string;
-  PointsNumerator: number | null;
-  PointsDenominator: number | null;
-  DisplayedGrade: string | null;
-  LastModified?: string | null;
-  Comments?: { Text?: string; Html?: string };
-}
-
 /** "7d", "2w", "24h" or an ISO date → a Date. */
 export function parseSince(since: string | undefined, now = Date.now()): Date {
-  if (!since) return new Date(now - 7 * DAY);
+  if (!since) return new Date(now - 7 * DAY_MS);
   const rel = since.trim().match(/^(\d+)\s*(h|d|w)$/i);
   if (rel) {
     const n = Number(rel[1]);
-    const unit = { h: 36e5, d: DAY, w: 7 * DAY }[rel[2].toLowerCase() as 'h' | 'd' | 'w'];
+    const unit = { h: 36e5, d: DAY_MS, w: 7 * DAY_MS }[rel[2].toLowerCase() as 'h' | 'd' | 'w'];
     return new Date(now - n * unit);
   }
   const d = new Date(since);
@@ -132,8 +122,8 @@ async function courseNews(course: number, name: string, since: Date, now: number
   const [news, toc, grades, cal, updates] = await Promise.all([
     tolerant(async () => (await client.getNews(course)) as RawAnnouncement[]),
     tolerant(() => getToc(course)),
-    tolerant(async () => (await client.getMyGradeValues(course)) as RawGradeValue[]),
-    tolerant(async () => (await client.getMyCalendarEvents(course, new Date(now).toISOString(), new Date(now + 14 * DAY).toISOString())) as { Objects: RawCalendarEvent[] }),
+    tolerant(async () => (await client.getMyGradeValues(course)) as RawGrade[]),
+    tolerant(async () => (await client.getMyCalendarEvents(course, new Date(now).toISOString(), new Date(now + 14 * DAY_MS).toISOString())) as { Objects: RawCalendarEvent[] }),
     tolerant(async () => (await client.getMyUpdates(course)) as Record<string, unknown>),
   ]);
 
@@ -141,7 +131,7 @@ async function courseNews(course: number, name: string, since: Date, now: number
   const newNews = (news.value ?? []).filter((n) => after(n.CreatedDate) || after(n.StartDate));
   if (newNews.length) {
     out.push('**Announcements**', '');
-    for (const n of newNews) out.push(`- ${n.Title} (${formatDate(n.CreatedDate)}, id ${n.Id}): ${stripHtml(n.Body?.Text || n.Body?.Html).slice(0, 400)}`);
+    for (const n of newNews) out.push(`- ${n.Title} (${formatDate(n.CreatedDate)}, id ${n.Id}): ${richText(n.Body).slice(0, 400)}`);
     out.push('');
   }
   const changed = walkToc(toc.value ?? []).filter((f) => after(f.topic.LastModifiedDate));
@@ -156,7 +146,7 @@ async function courseNews(course: number, name: string, since: Date, now: number
     out.push('**Grades released or changed**', '');
     for (const g of newGrades) {
       const score = g.PointsNumerator !== null ? `${g.PointsNumerator}/${g.PointsDenominator}` : '';
-      const fb = stripHtml(g.Comments?.Text || g.Comments?.Html);
+      const fb = richText(g.Comments);
       out.push(`- ${g.GradeObjectName}: ${[score, g.DisplayedGrade?.trim()].filter(Boolean).join(' ')}${fb ? ` — feedback: ${fb.slice(0, 300)}` : ''}`);
     }
     out.push('');
@@ -253,16 +243,16 @@ async function buildSearch(args: SearchArgs): Promise<string> {
   ]);
   const topics = walkToc(toc.value ?? []);
   for (const f of topics) {
-    const desc = stripHtml(f.topic.Description?.Text || f.topic.Description?.Html);
+    const desc = richText(f.topic.Description);
     consider(`Content: ${f.path.join(' > ')} > ${f.topic.Title} [${f.kind}]`, topicIds(f), `${f.topic.Title}\n${f.path.join(' ')}\n${desc}`);
   }
   for (const a of assignments.value ?? []) {
-    consider(`Assignment: ${a.Name}`, { assignmentId: a.Id }, `${a.Name}\n${stripHtml(a.CustomInstructions?.Text || a.CustomInstructions?.Html)}`);
+    consider(`Assignment: ${a.Name}`, { assignmentId: a.Id }, `${a.Name}\n${richText(a.CustomInstructions)}`);
   }
   for (const n of news.value ?? []) {
-    consider(`Announcement: ${n.Title} (${formatDate(n.CreatedDate)})`, { announcementId: n.Id }, `${n.Title}\n${stripHtml(n.Body?.Text || n.Body?.Html)}`);
+    consider(`Announcement: ${n.Title} (${formatDate(n.CreatedDate)})`, { announcementId: n.Id }, `${n.Title}\n${richText(n.Body)}`);
   }
-  for (const q of quizzes.value ?? []) consider(`Quiz: ${q.Name}`, { quizId: q.QuizId }, `${q.Name}\n${stripHtml(q.Description?.Text?.Text || q.Description?.Text?.Html)}`);
+  for (const q of quizzes.value ?? []) consider(`Quiz: ${q.Name}`, { quizId: q.QuizId }, `${q.Name}\n${richText(q.Description?.Text)}`);
 
   let filesRead = 0;
   if (args.includeFiles) {
@@ -339,4 +329,4 @@ export const acrossTools = {
     handler: (args: SearchArgs) =>
       pagedDocument(docKey('search', { ...args, orgUnitId: resolveCourseId(args.orgUnitId) }), args.offset, args.maxChars, () => buildSearch(args)),
   },
-};
+} satisfies ToolSet;

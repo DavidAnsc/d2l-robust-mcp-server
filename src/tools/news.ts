@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { client } from '../client.js';
-import { courseIdParam, resolveCourseId, toJson } from './common.js';
-import { marshalAnnouncements, RawAnnouncement, stripHtml } from '../utils/marshal.js';
+import { courseIdParam, resolveCourseId, toJson, ToolSet } from './common.js';
+import { marshalAnnouncements, announcementText, RawAnnouncement } from '../utils/marshal.js';
 import { parseSince } from './across.js';
+import { announcementAttachmentRef } from './refs.js';
 
 export const newsTools = {
   get_announcements: {
@@ -22,14 +23,14 @@ export const newsTools = {
       if (args.query) {
         const words = args.query.toLowerCase().split(/\s+/).filter(Boolean);
         news = news.filter((n) => {
-          const text = `${n.Title}\n${stripHtml(n.Body?.Text || n.Body?.Html)}`.toLowerCase();
+          const text = announcementText(n).toLowerCase();
           return words.every((w) => text.includes(w));
         });
       }
       return toJson(marshalAnnouncements(news).map((a) => ({
         ...a,
-        attachments: a.attachments?.map((f) => ({ ...f, read: { source: 'announcement_attachment', orgUnitId, announcementId: a.id, fileId: f.fileId } })),
+        attachments: a.attachments?.map((f) => ({ ...f, read: announcementAttachmentRef(orgUnitId, a.id, f.fileId!) })),
       })));
     },
   },
-};
+} satisfies ToolSet;

@@ -1,41 +1,24 @@
 import { z } from 'zod';
 import { client, D2LApiError, DownloadedFile } from '../client.js';
-import { extractFile, Extracted, pagePictures, parsePageRange, sliceText } from '../extract.js';
+import { extractFile, Extracted, pagePictures, parsePageRange, partsLabel, sliceText } from '../extract.js';
 import { formatFileSize, RawTopic } from '../utils/marshal.js';
 import { fetchWithSession } from './files.js';
-import { courseIdParam, resolveCourseId } from './common.js';
+import { courseIdParam, resolveCourseId, ToolContent, ToolSet } from './common.js';
 import { cacheDir } from '../config.js';
 import { diskCacheGet, diskCachePut } from '../cache.js';
 import { mapLimit } from '../content-tree.js';
 import { SessionExpiredError } from '../session.js';
-import { readRefSchema } from './refs.js';
+import { driveRef, READ_SOURCES, ReadSource, readRefSchema } from './refs.js';
 import { fetchDriveFile } from '../google.js';
 import { findDriveLinks, isDriveUrl } from '../drive-url.js';
 import type { FetchPurpose } from '../drive-url.js';
-
-/** Text or image blocks, as an MCP tool result carries them. */
-export type ToolContent =
-  | { type: 'text'; text: string }
-  | { type: 'image'; data: string; mimeType: string };
 
 const DEFAULT_MAX_CHARS = 40_000;
 /** Most page pictures in one reply; each is roughly 100–300 KB. */
 const MAX_PICTURES = 10;
 
-const SOURCES = [
-  'topic',
-  'assignment_attachment',
-  'submission_file',
-  'feedback_file',
-  'announcement_attachment',
-  'overview_attachment',
-  'url',
-  'google_drive',
-] as const;
-type Source = (typeof SOURCES)[number];
-
 export interface ReadArgs {
-  source: Source;
+  source: ReadSource;
   orgUnitId?: number;
   topicId?: number;
   assignmentId?: number;
@@ -85,7 +68,7 @@ export function clearReadCache(): void {
   cache.clear();
 }
 
-function need<T>(value: T | undefined, name: string, source: Source): T {
+function need<T>(value: T | undefined, name: string, source: ReadSource): T {
   if (value === undefined || value === null || value === '') {
     throw new Error(`source "${source}" needs ${name}.`);
   }
@@ -228,15 +211,13 @@ export function withDriveLinks(extracted: Extracted, data: Buffer, args: Pick<Re
   if (extracted.kind !== 'html' || args.source === 'google_drive') return extracted;
   const links = findDriveLinks(data.toString('utf-8'));
   if (!links.length) return extracted;
-  const list = links.map((url) => `- ${JSON.stringify({ source: 'google_drive', url })}`).join('\n');
+  const list = links.map((url) => `- ${JSON.stringify(driveRef(url))}`).join('\n');
   return { ...extracted, text: `${extracted.text}\n\nGoogle Drive links on this page (read them with read_files):\n${list}` };
 }
 
 function describe(file: ReadFile): string {
-  const { kind, parts } = file.extracted;
-  const unit = kind === 'pdf' ? 'pages' : kind === 'pptx' ? 'slides' : kind === 'xlsx' ? 'sheets' : '';
-  const extra = parts !== undefined && unit ? `, ${parts} ${unit}` : '';
-  return `File: ${file.filename} (${kind}, ${formatFileSize(file.size)}${extra})`;
+  const parts = partsLabel(file.extracted);
+  return `File: ${file.filename} (${file.extracted.kind}, ${formatFileSize(file.size)}${parts ? `, ${parts}` : ''})`;
 }
 
 /** Pictures of pages or slides, for diagrams, equations and scanned pages that text loses. */
@@ -383,7 +364,7 @@ export const readTools = {
       `Long files come in parts: the reply says which offset to pass to continue. ` +
       `Set asImages=true (with pages) to see slides or pages as pictures, which keeps diagrams and equations.`,
     schema: {
-      source: z.enum(SOURCES).describe('Where the file comes from; decides which IDs are needed.'),
+      source: z.enum(READ_SOURCES).describe('Where the file comes from; decides which IDs are needed.'),
       orgUnitId: courseIdParam,
       topicId: id('For source "topic": the topic id.'),
       assignmentId: id('For assignment, submission and feedback files: the assignment id.'),
@@ -423,4 +404,4 @@ export const readTools = {
     },
     handler: readFiles,
   },
-};
+} satisfies ToolSet;

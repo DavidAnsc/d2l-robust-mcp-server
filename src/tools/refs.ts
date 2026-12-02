@@ -4,9 +4,26 @@
  * A ref is exactly the arguments read_file and read_files take, so an agent can copy it from
  * any listing (course content, a unit, an assignment's attachments, an announcement, a
  * search hit, a submission) straight into a read call, without working out which ids go where.
+ *
+ * To add a new kind of readable file: add its source to READ_SOURCES and ReadRef, give it a
+ * builder below, then teach read.ts's download() and keyFor() how to fetch and cache it.
  */
 import { z } from 'zod';
 import { isDriveUrl } from '../drive-url.js';
+
+/** Every place a file can be read from. read_file's `source` parameter takes one of these. */
+export const READ_SOURCES = [
+  'topic',
+  'assignment_attachment',
+  'submission_file',
+  'feedback_file',
+  'announcement_attachment',
+  'overview_attachment',
+  'url',
+  'google_drive',
+] as const;
+
+export type ReadSource = (typeof READ_SOURCES)[number];
 
 export type ReadRef =
   | { source: 'topic'; orgUnitId: number; topicId: number }
@@ -22,6 +39,38 @@ export const topicRef = (orgUnitId: number, topicId: number): ReadRef => ({ sour
 
 export const driveRef = (url: string): ReadRef => ({ source: 'google_drive', url });
 
+export const assignmentAttachmentRef = (orgUnitId: number, assignmentId: number, fileId: number): ReadRef => ({
+  source: 'assignment_attachment',
+  orgUnitId,
+  assignmentId,
+  fileId,
+});
+
+export const submissionFileRef = (orgUnitId: number, assignmentId: number, submissionId: number, fileId: number): ReadRef => ({
+  source: 'submission_file',
+  orgUnitId,
+  assignmentId,
+  submissionId,
+  fileId,
+});
+
+/** `group` only for group assignments; a user's own feedback needs no entity. */
+export const feedbackFileRef = (
+  orgUnitId: number,
+  assignmentId: number,
+  fileId: number,
+  group?: { entityType: 'group'; entityId?: number }
+): ReadRef => ({ source: 'feedback_file', orgUnitId, assignmentId, fileId, ...group });
+
+export const announcementAttachmentRef = (orgUnitId: number, announcementId: number, fileId: number): ReadRef => ({
+  source: 'announcement_attachment',
+  orgUnitId,
+  announcementId,
+  fileId,
+});
+
+export const overviewRef = (orgUnitId: number): ReadRef => ({ source: 'overview_attachment', orgUnitId });
+
 /** How to read a content topic: a link to Google Drive is read from Drive, anything else through D2L. */
 export function topicReadRef(orgUnitId: number, topic: { TopicId: number; Url?: string | null }): ReadRef {
   return isDriveUrl(topic.Url) ? driveRef(topic.Url!) : topicRef(orgUnitId, topic.TopicId);
@@ -32,7 +81,7 @@ const id = z.number().int().positive();
 /** The zod shape of a ref, for tools that take one or many. */
 export const readRefSchema = z
   .object({
-    source: z.enum(['topic', 'assignment_attachment', 'submission_file', 'feedback_file', 'announcement_attachment', 'overview_attachment', 'url', 'google_drive']),
+    source: z.enum(READ_SOURCES),
     orgUnitId: id.optional(),
     topicId: id.optional(),
     assignmentId: id.optional(),

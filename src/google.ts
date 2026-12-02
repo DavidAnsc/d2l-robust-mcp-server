@@ -14,7 +14,7 @@
 import type { Browser as BrowserContext } from './browser.js';
 import { launchProfile, withProfile } from './auth.js';
 import type { DownloadedFile } from './client.js';
-import { googleEmail, isHeadlessOnly, loginCredentials, maxFileBytes, sessionPath } from './config.js';
+import { fileTooLargeError, googleEmail, isHeadlessOnly, loginCredentials, maxFileBytes, sessionPath } from './config.js';
 import { DriveEntry, DriveRef, exportUrl, FetchPurpose, parseDriveUrl, parseFolderView, parseSearchResponse, viewUrl } from './drive-url.js';
 import { googleSignInUrl, isGoogleLogin, isMicrosoftLogin, isSignedInGooglePage, tryGoogleLogin } from './login-page.js';
 import { restoreCookies, saveCookies } from './saved-cookies.js';
@@ -150,9 +150,8 @@ async function get(context: BrowserContext, url: string): Promise<Got | typeof S
   const response = await context.get(url, { maxRedirects: 10 });
   if (onSignInPage(response.url)) return SIGNED_OUT;
   const limit = maxFileBytes();
-  const tooBig = () => new Error(`File is over the ${limit / 1048576} MB limit (D2L_MAX_FILE_MB).`);
-  if (Number(response.headers['content-length'] || 0) > limit) throw tooBig();
-  if (response.body.length > limit) throw tooBig();
+  if (Number(response.headers['content-length'] || 0) > limit) throw fileTooLargeError();
+  if (response.body.length > limit) throw fileTooLargeError();
   return response;
 }
 

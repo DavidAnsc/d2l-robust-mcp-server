@@ -1,5 +1,5 @@
 import { client } from '../client.js';
-import { toJson } from './common.js';
+import { toJson, ToolSet } from './common.js';
 import { marshalEnrollments, RawEnrollment } from '../utils/marshal.js';
 
 export const enrollmentTools = {
@@ -11,4 +11,4 @@ export const enrollmentTools = {
       return toJson(marshalEnrollments(enrollments));
     },
   },
-};
+} satisfies ToolSet;

@@ -2,8 +2,14 @@ import { z } from 'zod';
 import { googleSignIn, listDriveFolder, searchDrive } from '../google.js';
 import { getGoogleStatus } from '../session.js';
 import { driveRef } from './refs.js';
-import { toJson } from './common.js';
+import { toJson, ToolSet } from './common.js';
 import { SIGN_IN_WAIT_MS } from './session.js';
+import type { DriveEntry } from '../drive-url.js';
+
+/** A Drive listing entry with what to do next: open a folder, or read a file. */
+function withNextStep(e: DriveEntry) {
+  return { ...e, ...(e.kind === 'folder' ? { next: 'list_drive_folder with this url' } : { read: driveRef(e.url) }) };
+}
 
 export const driveTools = {
   list_drive_folder: {
@@ -20,10 +26,7 @@ export const driveTools = {
         folder: folder.title,
         url: folder.url,
         count: folder.entries.length,
-        items: folder.entries.map((e) => ({
-          ...e,
-          ...(e.kind === 'folder' ? { next: 'list_drive_folder with this url' } : { read: driveRef(e.url) }),
-        })),
+        items: folder.entries.map(withNextStep),
       });
     },
   },
@@ -42,10 +45,7 @@ export const driveTools = {
       return toJson({
         query,
         count: found.length,
-        items: found.map((e) => ({
-          ...e,
-          ...(e.kind === 'folder' ? { next: 'list_drive_folder with this url' } : { read: driveRef(e.url) }),
-        })),
+        items: found.map(withNextStep),
         ...(found.length ? {} : { note: 'Nothing found. Try fewer or different words.' }),
       });
     },
@@ -66,4 +66,4 @@ export const driveTools = {
       });
     },
   },
-};
+} satisfies ToolSet;

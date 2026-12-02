@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { client } from '../client.js';
 import { getGoogleStatus, getSessionStatus, SessionExpiredError } from '../session.js';
 import { signInAgain } from '../auth.js';
-import { toJson } from './common.js';
+import { toJson, ToolSet } from './common.js';
 
 /** Stay well under the roughly one-minute limit MCP clients put on a tool call. */
 export const SIGN_IN_WAIT_MS = 40_000;
@@ -43,4 +43,4 @@ export const sessionTools = {
       );
     },
   },
-};
+} satisfies ToolSet;

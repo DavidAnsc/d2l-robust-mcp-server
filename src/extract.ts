@@ -365,6 +365,12 @@ export async function extractFile(data: Buffer, filename: string, contentType = 
  * One window of a long text, so a 300-page PDF can be read in parts.
  * Returns the slice and where the next one starts (null at the end).
  */
+/** "12 slides", "4 pages" or "3 sheets" for a file that has countable parts; '' otherwise. */
+export function partsLabel(extracted: Pick<Extracted, 'kind' | 'parts'>): string {
+  const unit = extracted.kind === 'pdf' ? 'pages' : extracted.kind === 'pptx' ? 'slides' : extracted.kind === 'xlsx' ? 'sheets' : '';
+  return extracted.parts !== undefined && unit ? `${extracted.parts} ${unit}` : '';
+}
+
 export function sliceText(text: string, offset: number, maxChars: number): { slice: string; next: number | null } {
   const start = Math.max(0, Math.min(offset, text.length));
   let end = Math.min(text.length, start + maxChars);

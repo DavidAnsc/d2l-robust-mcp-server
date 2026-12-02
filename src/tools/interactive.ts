@@ -12,8 +12,7 @@ import { withAuthenticatedContext } from '../auth.js';
 import type { BrowserPage } from '../browser.js';
 import { sel } from '../browser.js';
 import { d2lBaseUrl, d2lHost } from '../config.js';
-import { courseIdParam, resolveCourseId } from './common.js';
-import type { ToolContent } from './read.js';
+import { courseIdParam, resolveCourseId, ToolContent, ToolSet } from './common.js';
 
 const MAX_DEPTH = 6;
 const MAX_SCREENSHOTS = 10;
@@ -325,4 +324,4 @@ export const interactiveTools = {
     },
     handler: (args: InteractiveArgs) => readInteractive(args),
   },
-};
+} satisfies ToolSet;

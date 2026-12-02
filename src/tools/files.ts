@@ -4,10 +4,11 @@ import * as path from 'path';
 import { z } from 'zod';
 import { withAuthenticatedContext } from '../auth.js';
 import { extractFile } from '../extract.js';
-import type { DownloadedFile } from '../client.js';
-import { d2lHost, downloadRoot, maxFileBytes } from '../config.js';
+import { filenameFromDisposition, type DownloadedFile } from '../client.js';
+import { d2lHost, downloadRoot, fileTooLargeError, maxFileBytes } from '../config.js';
 import { isDriveUrl } from '../drive-url.js';
 import { fetchDriveFile } from '../google.js';
+import type { ToolSet } from './common.js';
 
 export const MIME_BY_EXTENSION: Record<string, string> = {
   '.pdf': 'application/pdf',
@@ -69,16 +70,7 @@ export function resolveDownloadDir(
 
 /** The server's suggested filename, reduced to a bare name so it can't point elsewhere. */
 export function filenameFromHeaders(contentDisposition: string, fallback: string): string {
-  const star = contentDisposition.match(/filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/);
-  const plain = contentDisposition.match(/filename\s*=\s*("([^"]*)"|[^;]+)/);
-  let name = fallback;
-  try {
-    if (star) name = decodeURIComponent(star[1].trim());
-    else if (plain) name = (plain[2] ?? plain[1]).trim();
-  } catch {
-    // Malformed encoding: keep the fallback.
-  }
-  return path.basename(name) || fallback;
+  return filenameFromDisposition(contentDisposition) || fallback;
 }
 
 function isDirectory(p: string): boolean {
@@ -123,11 +115,9 @@ export async function fetchWithSession(url: string): Promise<DownloadedFile> {
     }
     const headers = response.headers;
     const limit = maxFileBytes();
-    if (Number(headers['content-length'] || 0) > limit) {
-      throw new Error(`File is over the ${limit / 1048576} MB limit (D2L_MAX_FILE_MB).`);
-    }
+    if (Number(headers['content-length'] || 0) > limit) throw fileTooLargeError();
     const data = response.body;
-    if (data.length > limit) throw new Error(`File is over the ${limit / 1048576} MB limit (D2L_MAX_FILE_MB).`);
+    if (data.length > limit) throw fileTooLargeError();
     return {
       data,
       contentType: headers['content-type'] || 'application/octet-stream',
@@ -177,4 +167,4 @@ export const fileTools = {
       return text;
     },
   },
-};
+} satisfies ToolSet;

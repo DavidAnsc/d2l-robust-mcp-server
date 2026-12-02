@@ -2,23 +2,23 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { z } from 'zod';
 import { client } from '../client.js';
-import { courseIdParam, resolveCourseId, toJson } from './common.js';
-import { marshalAssignments, marshalAssignment, marshalSubmissions, marshalRubric, RawAssignment, RawRubric, RawSubmission } from '../utils/marshal.js';
+import { courseIdParam, DAY_MS, resolveCourseId, toJson, ToolSet } from './common.js';
+import {
+  marshalAssignment,
+  marshalAssignments,
+  marshalRubric,
+  marshalSubmissions,
+  RawAssignment,
+  RawGradeCategory,
+  RawGradeObject,
+  RawRubric,
+  RawSubmission,
+} from '../utils/marshal.js';
 import { skipped, tolerant } from './tolerant.js';
 import { MIME_BY_EXTENSION } from './files.js';
-import { maxFileBytes } from '../config.js';
+import { fileTooLargeError, maxFileBytes } from '../config.js';
 import { isDriveUrl } from '../drive-url.js';
-import { driveRef } from './refs.js';
-
-interface RawGradeObject {
-  Id: number;
-  Name: string;
-  CategoryId?: number | null;
-  Weight?: number | null;
-  MaxPoints?: number | null;
-}
-
-const DAY = 864e5;
+import { assignmentAttachmentRef, driveRef, feedbackFileRef, submissionFileRef } from './refs.js';
 
 export const assignmentTools = {
   get_assignments: {
@@ -34,7 +34,7 @@ export const assignmentTools = {
       const due = (a: RawAssignment) => (a.DueDate ? new Date(a.DueDate).getTime() : undefined);
       if (status === 'upcoming') folders = folders.filter((a) => due(a) === undefined || due(a)! >= now);
       if (status === 'past') folders = folders.filter((a) => due(a) !== undefined && due(a)! < now);
-      if (dueWithinDays !== undefined) folders = folders.filter((a) => due(a) !== undefined && due(a)! >= now && due(a)! <= now + dueWithinDays * DAY);
+      if (dueWithinDays !== undefined) folders = folders.filter((a) => due(a) !== undefined && due(a)! >= now && due(a)! <= now + dueWithinDays * DAY_MS);
       return toJson(marshalAssignments(folders));
     },
   },
@@ -52,7 +52,7 @@ export const assignmentTools = {
       const [rubrics, grades, categories] = await Promise.all([
         a.rubrics ? skipped<RawRubric[]>() : tolerant(async () => (await client.getRubrics(course, 'Dropbox', assignmentId)) as RawRubric[]),
         folder.GradeItemId ? tolerant(async () => (await client.getGradeObjects(course)) as RawGradeObject[]) : skipped<RawGradeObject[]>(),
-        folder.GradeItemId ? tolerant(async () => (await client.getGradeCategories(course)) as Array<{ Id: number; Name: string; Weight?: number | null }>) : skipped<Array<{ Id: number; Name: string; Weight?: number | null }>>(),
+        folder.GradeItemId ? tolerant(async () => (await client.getGradeCategories(course)) as RawGradeCategory[]) : skipped<RawGradeCategory[]>(),
       ]);
       const g = grades.value?.find((x) => x.Id === folder.GradeItemId);
       const cat = g && categories.value?.find((c) => c.Id === g.CategoryId);
@@ -61,7 +61,7 @@ export const assignmentTools = {
         rubrics: a.rubrics ?? (rubrics.value?.length ? rubrics.value.map(marshalRubric) : undefined),
         rubricNote: !a.rubrics && !rubrics.value?.length ? `No rubric found${rubrics.error ? ` (${rubrics.error})` : ''}.` : undefined,
         gradeItem: g ? { name: g.Name, maxPoints: g.MaxPoints ?? null, weight: g.Weight || null, category: cat ? { name: cat.Name, weight: cat.Weight || null } : null } : undefined,
-        attachments: a.attachments?.map((f) => ({ ...f, read: { source: 'assignment_attachment', orgUnitId: course, assignmentId, fileId: f.fileId } })),
+        attachments: a.attachments?.map((f) => ({ ...f, read: assignmentAttachmentRef(course, assignmentId, f.fileId!) })),
         links: a.links?.map((l) => (isDriveUrl(l.url) ? { ...l, read: driveRef(l.url) } : l)),
       });
     },
@@ -78,19 +78,19 @@ export const assignmentTools = {
       const submissions = await client.getDropboxSubmissions(course, assignmentId) as RawSubmission[];
       const withRefs = marshalSubmissions(submissions).map((s) => {
         const fileRef = (submissionId: number | undefined) => (f: { fileId?: number }) =>
-          submissionId && f.fileId ? { ...f, read: { source: 'submission_file', orgUnitId: course, assignmentId, submissionId, fileId: f.fileId } } : f;
-        const group = s.entityType === 'group' ? { entityType: 'group', entityId: s.entityId } : {};
+          submissionId && f.fileId ? { ...f, read: submissionFileRef(course, assignmentId, submissionId, f.fileId) } : f;
+        const group = s.entityType === 'group' ? { entityType: 'group' as const, entityId: s.entityId } : undefined;
         return {
           ...s,
           files: s.files.map(fileRef(s.submissionId)),
-          feedbackFiles: s.feedbackFiles?.map((f) => ({ ...f, read: { source: 'feedback_file', orgUnitId: course, assignmentId, fileId: f.fileId, ...group } })),
+          feedbackFiles: s.feedbackFiles?.map((f) => ({ ...f, read: feedbackFileRef(course, assignmentId, f.fileId!, group) })),
           earlierAttempts: s.earlierAttempts?.map((x) => ({ ...x, files: x.files.map(fileRef(x.submissionId)) })),
         };
       });
       return toJson(withRefs);
     },
   },
-};
+} satisfies ToolSet;
 
 interface SubmitFile {
   path?: string;
@@ -138,7 +138,7 @@ export function submitTool(allowLocalFiles: boolean) {
           throw new Error('Each file needs a path or contentBase64.');
         }
         if (!data.length) throw new Error(`${filename} is empty.`);
-        if (data.length > limit) throw new Error(`${filename} is over the ${limit / 1048576} MB limit (D2L_MAX_FILE_MB).`);
+        if (data.length > limit) throw fileTooLargeError(filename);
         const contentType = MIME_BY_EXTENSION[path.extname(filename).toLowerCase()] || 'application/octet-stream';
         return { filename, data, contentType };
       });

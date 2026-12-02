@@ -19,7 +19,7 @@ import { SessionExpiredError } from './session.js';
 import { activeCourses } from './tools/across.js';
 import { buildOverview } from './tools/coursework.js';
 import { buildAssignmentBundle, buildUnitMaterials } from './tools/study.js';
-import { formatDate, RawAnnouncement, RawAssignment, stripHtml } from './utils/marshal.js';
+import { formatDate, RawAnnouncement, RawAssignment, richText } from './utils/marshal.js';
 
 const USAGE = `Usage: d2l-mcp-sync [--dir <folder>] [--course <orgUnitId>]... [--skip units,assignments,overview,announcements]
 
@@ -85,7 +85,7 @@ async function syncCourse(base: string, course: { id: number; name: string; code
     await step('announcements', async () => {
       const news = (await client.getNews(course.id)) as RawAnnouncement[];
       const md = [`# Announcements: ${course.name}`, ''];
-      for (const n of news) md.push(`## ${n.Title}`, `${formatDate(n.CreatedDate)} (id ${n.Id})`, '', stripHtml(n.Body?.Text || n.Body?.Html), '');
+      for (const n of news) md.push(`## ${n.Title}`, `${formatDate(n.CreatedDate)} (id ${n.Id})`, '', richText(n.Body), '');
       writeAtomic(join(dir, 'announcements.md'), md.join('\n'));
       index.push(`- [Announcements](announcements.md) (${news.length})`);
     });
