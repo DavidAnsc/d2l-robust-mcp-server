@@ -188,6 +188,13 @@ units, hourly keep-alive, expiry notifications, re-login with `--push`), see
 | `search_drive` | Files in your school Drive (yours and shared with you) matching some words, with `read` refs |
 | `google_sign_in` | Signs in to the school Google account now; same 40 s wait-then-continue behaviour as `sign_in_again` |
 
+**Email (school Gmail)** — see [Email](#email-school-gmail)
+
+| Tool | What it does |
+| --- | --- |
+| `draft_email` | Writes an email (to, cc, bcc, subject, body, attachments) and saves it in your Gmail Drafts without sending it |
+| `send_email` | Sends an email from your school Gmail. It really sends: the agent is told to only call it when you ask, after you OK the recipients, subject, body and files |
+
 A `read` ref is exactly the arguments `read_file` and `read_files` take, e.g.
 `{"source":"topic","orgUnitId":12345,"topicId":678}`, so the agent can copy it from any
 listing. Long results (files, searches, posts, what's new) come in parts: each reply says which
@@ -350,6 +357,24 @@ the message lists the pages it went through. In a window (`d2l-mcp-auth --google
 automatic steps get stuck the window stays open so you can finish by hand. Set
 `D2L_DEBUG_LOGIN=1` to print each sign-in page as it goes.
 
+### Email (school Gmail)
+
+`draft_email` and `send_email` use the **school** Gmail account, through the same signed-in
+browser as Google Drive (no Gmail API, no Google Cloud project). They open Gmail's compose
+window with the recipients and subject filled in, type the body above your signature, attach
+the files, and then either leave the message in Drafts or press Send. Afterwards they look the
+message up in Drafts or Sent and say whether it is there.
+
+- A subject is required. Attachments are given as local paths (stdio) or as
+  `filename` + `contentBase64` (always), at most 10, each under `D2L_MAX_FILE_MB`.
+- If Gmail shows a dialog instead of sending (a bad address, "Did you mean to attach files?",
+  a blocked file type), the tool stops and returns the dialog's text; nothing is sent.
+- After Send, it waits out Gmail's "Undo send" delay before closing the browser, so the
+  message really leaves.
+- Some schools turn Gmail off for students; the tools then say Gmail did not open.
+- Like Drive search, this drives Gmail's web page, so it may need a fix if Google changes it.
+- `D2L_EMAIL=off` leaves both tools out.
+
 ### Cookies kept between runs
 
 Brightspace's login cookies are often *session cookies*, which the browser deletes when it
@@ -367,6 +392,7 @@ closes. So the login also keeps a copy of its cookies in `~/.d2l-session/d2l-mcp
 | `D2L_USERNAME` | none | School (Microsoft) account for [automatic login](#automatic-login) |
 | `D2L_PASSWORD` / `D2L_PASSWORD_FILE` | none | Its password, or a file holding only the password |
 | `D2L_GOOGLE_EMAIL` | `D2L_USERNAME` | School Google account for [Google Drive](#google-drive-school-account), if different |
+| `D2L_EMAIL` | on | `off` leaves out [`draft_email` and `send_email`](#email-school-gmail) |
 | `D2L_HEADLESS` | `true` on Linux without a display and in HTTP mode | Never open a login window |
 | `D2L_DOWNLOAD_DIR` | none | If set, `download_file` only writes inside this folder |
 | `D2L_TRANSPORT` | `stdio` | `http` is the same as `--http` |

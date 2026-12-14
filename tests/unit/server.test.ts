@@ -53,7 +53,20 @@ describe('createServer', () => {
     const c = await connected();
     const names = (await c.listTools()).tools.map((t) => t.name);
     expect(names).toContain('download_file');
-    expect(names).toHaveLength(33);
+    expect(names).toHaveLength(35);
+  });
+
+  it('offers the email tools unless D2L_EMAIL=off', async () => {
+    let names = (await (await connected()).listTools()).tools.map((t) => t.name);
+    expect(names).toEqual(expect.arrayContaining(['draft_email', 'send_email']));
+    process.env.D2L_EMAIL = 'off';
+    try {
+      names = (await (await connected()).listTools()).tools.map((t) => t.name);
+      expect(names).not.toContain('send_email');
+      expect(names).not.toContain('draft_email');
+    } finally {
+      delete process.env.D2L_EMAIL;
+    }
   });
 
   it('can leave download_file out', async () => {

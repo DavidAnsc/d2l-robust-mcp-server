@@ -14,7 +14,7 @@
  * (/usr/bin/chromedriver); otherwise Selenium Manager (part of selenium-webdriver) fetches
  * the one that matches the installed Chrome, and Chrome itself if none is installed.
  */
-import { Builder, logging, WebDriver, WebElement } from 'selenium-webdriver';
+import { Builder, By, Key, logging, WebDriver, WebElement } from 'selenium-webdriver';
 import chrome from 'selenium-webdriver/chrome.js';
 import { browserArgs, browserPath, chromedriverPath } from './config.js';
 import type { ExportedCookie } from './session.js';
@@ -156,6 +156,24 @@ export class BrowserPage {
     return out;
   }
 
+  /**
+   * Put files into a file input (the first one matching `css`, visible or not: sites
+   * usually hide theirs behind a button).
+   */
+  async setFiles(css: string, paths: string[]): Promise<void> {
+    const inputs = await this.driver.findElements(By.css(css));
+    if (!inputs.length) throw new Error('No file upload field on the page.');
+    await inputs[0].sendKeys(paths.join('\n'));
+  }
+
+  /** Press keys together (e.g. Control+Enter) with the focus in the first visible match. */
+  async press(selector: Selector, keys: Array<'Control' | 'Meta' | 'Enter' | 'Escape'>): Promise<void> {
+    const [el] = await this.find(selector);
+    if (!el) throw new Error('Nothing on the page to press keys in.');
+    const map = { Control: Key.CONTROL, Meta: Key.META, Enter: Key.ENTER, Escape: Key.ESCAPE };
+    await el.sendKeys(Key.chord(...keys.map((k) => map[k])));
+  }
+
   /** The browser has one page; closing it is left to Browser.close(). */
   async close(): Promise<void> {}
 }
@@ -294,6 +312,17 @@ export class Browser {
   private async cdp<T>(command: string, params: object = {}): Promise<T> {
     // sendAndGetDevToolsCommand is on Chrome's driver class.
     return (this.driver as unknown as { sendAndGetDevToolsCommand(c: string, p: object): Promise<T> }).sendAndGetDevToolsCommand(command, params);
+  }
+
+  /**
+   * A background (headless) Chrome says "HeadlessChrome" in its user agent, and some sites
+   * (Gmail among them) then serve a different page or none. Say "Chrome" instead.
+   */
+  async useNormalUserAgent(): Promise<void> {
+    const agent = await this.driver.executeScript<string>('return navigator.userAgent').catch(() => '');
+    if (!agent.includes('HeadlessChrome')) return;
+    this.userAgent = agent.replace('HeadlessChrome', 'Chrome');
+    await this.cdp('Network.setUserAgentOverride', { userAgent: this.userAgent }).catch(() => undefined);
   }
 
   /** Every cookie in the profile, on every domain. */
