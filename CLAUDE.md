@@ -41,6 +41,7 @@ Infrastructure (`src/`):
 - `auth.ts`, `browser.ts`, `login-page.ts`, `saved-cookies.ts`: the browser and login. Only `browser.ts` imports Selenium.
 - `google.ts`, `drive-url.ts`: Google Drive through the same browser profile (no Drive API). `drive-url.ts` holds pure functions only. `withGoogle` (sign in when Google asks, then retry) is shared with Gmail.
 - `gmail.ts`, `mail-message.ts`: Gmail through the same profile (no Gmail API): fills Gmail's compose page, then saves a draft or sends, and looks the message up in Drafts/Sent. `mail-message.ts` holds pure functions only (address checks, compose/search URLs).
+- `contacts.ts`: name → address lookup for email. Calls the service behind Gmail's To-box suggestions (peoplestack autocomplete) straight from Node with the profile's Google cookies and an SAPISIDHASH header; no Gmail page.
 - `client.ts`: Brightspace REST. Grouped by area (dropbox, quizzes, content, grades…). `getAllObjects` follows ObjectListPage paging.
 - `content-tree.ts`: the course table of contents. `getToc` (cached for 5 min), `walkToc`/`walkModule`/`eachModule`, `classifyTopic` (a topic's kind) and `mapLimit` (bounded concurrency).
 - `extract.ts`, `convert.ts`: file → text (PDF, docx, pptx, xlsx, HTML, zip) and page pictures. `convert.ts` shells out to LibreOffice, Poppler and Tesseract when they are installed.
@@ -54,7 +55,7 @@ Tools (`src/tools/`):
 - `read.ts`: `read_file`, `read_files` and `loadFile` (download + extract, with an in-memory cache and the disk cache).
 - `tolerant.ts`: `tolerant(fn)` wraps a sub-lookup that a school may block for students (403/404). It returns `{ value }` or `{ error }` instead of failing the whole answer, but still re-throws `SessionExpiredError`.
 - `paged.ts`: `pagedDocument` for long Markdown answers that are read in parts with `offset`.
-- `gmail.ts`: `draft_email` and `send_email`, registered apart from the read-only tools (like `submit_assignment`) and left out with `D2L_EMAIL=off`.
+- `gmail.ts`: `find_contacts`, `draft_email` and `send_email` (recipients given by name are filled in via `contacts.ts`), registered apart from the read-only tools (like `submit_assignment`) and left out with `D2L_EMAIL=off`.
 - Everything else is one module per area: `dropbox` (assignments + submit), `content`, `study` (unit listings, `find_related`, the full bundles used by sync), `coursework` (quizzes, discussions, grade breakdown, overview, checklists), `across` (active courses, whats_new, search), `drive`, `interactive` (SCORM), `files` (download_file), `session`, `grades`, `news`, `calendar`, `enrollments`.
 
 ## Adding or changing a tool
@@ -71,7 +72,7 @@ Tools (`src/tools/`):
 ## Invariants
 
 - **Read-only except `submit_assignment`, `draft_email` and `send_email`.** `client.submitToDropbox` is the only call that changes anything on the school's site, and `composeEmail` (`gmail.ts`) the only one that writes to Gmail. Don't add other writes without the user asking.
-- **Hosts are locked down.** Browser-cookie fetches only go to the configured D2L host (`resolveD2LUrl` in `tools/files.ts`) or Google's Docs/Drive hosts (`drive-url.ts`). Gmail pages are only ever built by `mail-message.ts` on mail.google.com, never from a caller's URL. Never relax these checks: the requests carry the user's cookies.
+- **Hosts are locked down.** Browser-cookie fetches only go to the configured D2L host (`resolveD2LUrl` in `tools/files.ts`) or Google's Docs/Drive hosts (`drive-url.ts`). Gmail pages are only ever built by `mail-message.ts` on mail.google.com, never from a caller's URL, and `contacts.ts` only posts to its one fixed autocomplete address. Never relax these checks: the requests carry the user's cookies.
 - **Small machine.** The server is meant to run on a Raspberry Pi: caches are small and bounded, concurrency is low (`mapLimit` at 2–4), and files over `D2L_MAX_FILE_MB` are refused before their body is read.
 - **Never retry a rejected password** in the same process (`login-page.ts`), so the school account can't be locked.
 - Shared helpers already exist for common jobs; reuse them instead of re-implementing: `loadGivenFiles()`/`givenFileSchema()` for files given by path or base64, `richText()` for Brightspace `{ Text, Html }` fields, `announcementText()`, `formatDate`/`formatRelativeDate` (honours `D2L_TIMEZONE`), `removeEmpty`, `partsLabel()`, `fileTooLargeError()`, and the shared `RawGrade`/`RawGradeObject`/`RawGradeCategory` types in `utils/marshal.ts`.

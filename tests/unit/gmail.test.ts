@@ -4,7 +4,9 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 vi.mock('../../src/gmail.js', () => ({ composeEmail: vi.fn() }));
+vi.mock('../../src/contacts.js', async (original) => ({ ...(await original<typeof import('../../src/contacts.js')>()), findContacts: vi.fn() }));
 
+import { findContacts } from '../../src/contacts.js';
 import { composeEmail } from '../../src/gmail.js';
 import { bodyHtml, composeUrl, isGmailPage, mailMessage, parseAddresses, searchUrl } from '../../src/mail-message.js';
 import { emailTools } from '../../src/tools/gmail.js';
@@ -79,7 +81,10 @@ describe('Gmail addresses', () => {
 });
 
 describe('draft_email and send_email', () => {
-  beforeEach(() => vi.mocked(composeEmail).mockReset());
+  beforeEach(() => {
+    vi.mocked(composeEmail).mockReset();
+    vi.mocked(findContacts).mockReset();
+  });
 
   it('drafts with attachments read from disk', async () => {
     vi.mocked(composeEmail).mockResolvedValue({ action: 'draft', confirmed: true, found: true, url: 'https://mail.google.com/mail/#drafts' });
@@ -107,8 +112,46 @@ describe('draft_email and send_email', () => {
 
   it('refuses local paths when they are off, and bad addresses, before opening Gmail', async () => {
     await expect(emailTools(false).send_email.handler({ ...base, attachments: [{ path: '/etc/hosts' }] })).rejects.toThrow(/Local file paths are off/);
-    await expect(emailTools(true).send_email.handler({ ...base, to: 'nobody' })).rejects.toThrow(/not an email address/);
+    await expect(emailTools(true).send_email.handler({ ...base, to: 'a@b' })).rejects.toThrow(/not an email address/);
     expect(composeEmail).not.toHaveBeenCalled();
+    expect(findContacts).not.toHaveBeenCalled();
+  });
+
+  it('fills in recipients given by name, in one lookup', async () => {
+    vi.mocked(composeEmail).mockResolvedValue({ action: 'draft', confirmed: true, found: true, url: '' });
+    vi.mocked(findContacts).mockResolvedValue([
+      [
+        { name: 'Kristy Miller', emails: ['kmiller@school.ca'] },
+        { name: 'Kristy Millerson', emails: ['km2@school.ca'] },
+      ],
+      [{ name: 'Amy Lee', emails: ['alee@school.ca', 'alee@cloud.school.ca'] }],
+    ]);
+    const out = JSON.parse(
+      (await emailTools(true).draft_email.handler({ ...base, to: 'Kristy Miller, teacher@school.ca', cc: ['Amy'], bcc: 'kristy miller' })) as string
+    );
+    expect(vi.mocked(findContacts).mock.calls[0][0]).toEqual(['Kristy Miller', 'Amy']);
+    const [message] = vi.mocked(composeEmail).mock.calls[0];
+    expect(message.to).toEqual(['kmiller@school.ca', 'teacher@school.ca']);
+    expect(message.cc).toEqual(['alee@school.ca']);
+    expect(message.bcc).toEqual(['kmiller@school.ca']);
+    expect(out.filledFromContacts).toEqual({ 'Kristy Miller': 'Kristy Miller <kmiller@school.ca>', Amy: 'Amy Lee <alee@school.ca>' });
+  });
+
+  it('stops on a name that matches nobody or several people', async () => {
+    vi.mocked(findContacts).mockResolvedValueOnce([[]]);
+    await expect(emailTools(true).send_email.handler({ ...base, to: 'Zed' })).rejects.toThrow('No contact matches "Zed"');
+    vi.mocked(findContacts).mockResolvedValueOnce([[{ name: 'Kristy Miller', emails: ['k@s.ca'] }, { name: 'Amy Miller', emails: ['a@s.ca'] }]]);
+    await expect(emailTools(true).send_email.handler({ ...base, to: 'Miller' })).rejects.toThrow(
+      '"Miller" matches more than one contact: Kristy Miller <k@s.ca>, Amy Miller <a@s.ca>.'
+    );
+    expect(composeEmail).not.toHaveBeenCalled();
+  });
+
+  it('find_contacts lists matches', async () => {
+    vi.mocked(findContacts).mockResolvedValue([[{ name: 'Amy Lee', emails: ['alee@school.ca'] }]]);
+    const out = JSON.parse((await emailTools(true).find_contacts.handler({ query: ' Amy ', limit: 3 })) as string);
+    expect(vi.mocked(findContacts).mock.calls[0]).toEqual([['Amy'], 3]);
+    expect(out.contacts).toEqual([{ name: 'Amy Lee', emails: ['alee@school.ca'] }]);
   });
 
   it('takes base64 attachments', async () => {

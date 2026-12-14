@@ -193,6 +193,7 @@ units, hourly keep-alive, expiry notifications, re-login with `--push`), see
 | Tool | What it does |
 | --- | --- |
 | `draft_email` | Writes an email (to, cc, bcc, subject, body, attachments) and saves it in your Gmail Drafts without sending it |
+| `find_contacts` | Looks up a name in your school Gmail contacts and the school directory, like Gmail's To box suggestions |
 | `send_email` | Sends an email from your school Gmail. It really sends: the agent is told to only call it when you ask, after you OK the recipients, subject, body and files |
 
 A `read` ref is exactly the arguments `read_file` and `read_files` take, e.g.
@@ -371,9 +372,13 @@ message up in Drafts or Sent and say whether it is there.
   a blocked file type), the tool stops and returns the dialog's text; nothing is sent.
 - After Send, it waits out Gmail's "Undo send" delay before closing the browser, so the
   message really leaves.
+- Recipients can be names: "Kristy Miller" is filled in with her address when exactly one person
+  in your contacts or the school directory matches (otherwise the tool lists the matches and
+  stops). `find_contacts` does the same lookup on its own. It asks the service behind Gmail's
+  To-box suggestions directly, with the browser's Google cookies, so no Gmail page is opened.
 - Some schools turn Gmail off for students; the tools then say Gmail did not open.
 - Like Drive search, this drives Gmail's web page, so it may need a fix if Google changes it.
-- `D2L_EMAIL=off` leaves both tools out.
+- `D2L_EMAIL=off` leaves all three tools out.
 
 ### Cookies kept between runs
 
@@ -392,7 +397,7 @@ closes. So the login also keeps a copy of its cookies in `~/.d2l-session/d2l-mcp
 | `D2L_USERNAME` | none | School (Microsoft) account for [automatic login](#automatic-login) |
 | `D2L_PASSWORD` / `D2L_PASSWORD_FILE` | none | Its password, or a file holding only the password |
 | `D2L_GOOGLE_EMAIL` | `D2L_USERNAME` | School Google account for [Google Drive](#google-drive-school-account), if different |
-| `D2L_EMAIL` | on | `off` leaves out [`draft_email` and `send_email`](#email-school-gmail) |
+| `D2L_EMAIL` | on | `off` leaves out [`find_contacts`, `draft_email` and `send_email`](#email-school-gmail) |
 | `D2L_HEADLESS` | `true` on Linux without a display and in HTTP mode | Never open a login window |
 | `D2L_DOWNLOAD_DIR` | none | If set, `download_file` only writes inside this folder |
 | `D2L_TRANSPORT` | `stdio` | `http` is the same as `--http` |

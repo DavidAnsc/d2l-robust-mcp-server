@@ -31,14 +31,19 @@ export const MAX_RECIPIENTS = 50;
 // Deliberately plain: one @, no spaces, a dot in the domain. Gmail does the real check.
 const ADDRESS = /^[^\s@<>(),;:"[\]\\]+@[^\s@<>(),;:"[\]\\]+\.[^\s@<>(),;:"[\]\\]+$/;
 
+/** "a@x.com; Ms Smith" or ["a@x.com", "Name <b@y.com>"] → each recipient as given, trimmed. */
+export function splitRecipients(value: string | string[] | undefined): string[] {
+  if (value === undefined) return [];
+  return (Array.isArray(value) ? value : [value])
+    .flatMap((v) => v.split(/[,;]/))
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
+
 /** "a@x.com, b@y.com" or ["a@x.com", "Name <b@y.com>"] → ["a@x.com", "b@y.com"]. Throws on a bad one. */
 export function parseAddresses(value: string | string[] | undefined, field: string): string[] {
-  if (value === undefined) return [];
-  const pieces = (Array.isArray(value) ? value : [value]).flatMap((v) => v.split(/[,;]/));
   const out: string[] = [];
-  for (const piece of pieces) {
-    const raw = piece.trim();
-    if (!raw) continue;
+  for (const raw of splitRecipients(value)) {
     const address = (/<([^<>]+)>\s*$/.exec(raw)?.[1] ?? raw).trim();
     if (!ADDRESS.test(address)) throw new Error(`"${raw}" in ${field} is not an email address.`);
     if (!out.some((a) => a.toLowerCase() === address.toLowerCase())) out.push(address);
