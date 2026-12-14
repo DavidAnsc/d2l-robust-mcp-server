@@ -26,8 +26,8 @@ const MANUAL_SIGN_IN_MS = 180_000;
 const SEARCH_WAIT_MS = 15_000;
 
 /** Returned by a step that found Google asking for a sign-in. */
-const SIGNED_OUT = Symbol('signed out');
-type Step<T> = (context: BrowserContext) => Promise<T | typeof SIGNED_OUT>;
+export const SIGNED_OUT = Symbol('signed out');
+export type Step<T> = (context: BrowserContext) => Promise<T | typeof SIGNED_OUT>;
 
 async function openProfile(headless: boolean): Promise<BrowserContext> {
   const context = await launchProfile(sessionPath(), { headless, width: 1280, height: 800 });
@@ -39,7 +39,7 @@ async function openProfile(headless: boolean): Promise<BrowserContext> {
   return context;
 }
 
-const onSignInPage = (url: string) => isGoogleLogin(url) || isMicrosoftLogin(url);
+export const onSignInPage = (url: string) => isGoogleLogin(url) || isMicrosoftLogin(url);
 
 /**
  * Sign the profile into Google. With the school login configured this needs no person and
@@ -115,8 +115,9 @@ async function signIn(context: BrowserContext, options: { visible?: boolean } = 
 /**
  * Run `step` with the signed-in profile. If Google asks for a sign-in, sign in (automatically
  * when the school login is set) and run it once more. Queued with every other use of the profile.
+ * Used by Drive here and by Gmail (gmail.ts).
  */
-function withGoogle<T>(step: Step<T>): Promise<T> {
+export function withGoogle<T>(step: Step<T>): Promise<T> {
   return withProfile(async () => {
     let context = await openProfile(true);
     try {
@@ -126,7 +127,7 @@ function withGoogle<T>(step: Step<T>): Promise<T> {
         result = await step(context);
         if (result === SIGNED_OUT) {
           markGoogleSignedOut();
-          throw new GoogleSignInNeededError('Signed in to Google, but Drive still asks for a sign-in. Run `d2l-mcp-auth --google` and check the account.');
+          throw new GoogleSignInNeededError('Signed in to Google, but Google still asks for a sign-in. Run `d2l-mcp-auth --google` and check the account.');
         }
       }
       markGoogleSignedIn();

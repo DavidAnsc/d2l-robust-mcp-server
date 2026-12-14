@@ -16,6 +16,8 @@ import { courseworkTools } from './tools/coursework.js';
 import { acrossTools } from './tools/across.js';
 import { driveTools } from './tools/drive.js';
 import { interactiveTools } from './tools/interactive.js';
+import { emailTools } from './tools/gmail.js';
+import { emailEnabled } from './config.js';
 import { GoogleSignInNeededError, SessionExpiredError } from './session.js';
 import { registerPrompts, registerResources } from './prompts.js';
 
@@ -77,7 +79,7 @@ function register(server: McpServer, name: string, tool: ToolDef): void {
 }
 
 /** Sent to every client when it connects: how the tools fit together. */
-export const INSTRUCTIONS = `Access to the user's D2L Brightspace courses: reading everything, and submitting files to assignments.
+export const INSTRUCTIONS = `Access to the user's D2L Brightspace courses: reading everything, submitting files to assignments, and drafting or sending email from the school Gmail.
 
 How the tools fit together:
 - Find: get_active_courses (this term) gives orgUnitIds. get_course_content or list_unit_items show what a course or unit holds; get_assignments, get_announcements, get_quizzes, get_discussions list those areas; search_course finds where something is mentioned; whats_new shows recent changes across courses.
@@ -86,6 +88,7 @@ How the tools fit together:
 - Submitting: submit_assignment hands in files for real. Only use it when the user asks, after confirming the assignment and files with them.
 - Assignment guides: get_assignment (instructions, rubric, weight, attachments) + find_related (content and announcements about it) + get_assignment_submissions (feedback).
 - Google Drive: course items that link to Google Docs/Sheets/Slides/Drive files have read refs with source "google_drive"; read them like any file. list_drive_folder lists a Drive folder; search_drive searches the user's school Drive. Google sign-in is automatic; if a call fails with GOOGLE_SIGN_IN_NEEDED, call google_sign_in once, then retry.
+- Email: draft_email saves a message in the user's school Gmail Drafts for them to review; send_email sends it for real. Only send when the user asks, after confirming recipients, subject, body and attachments with them. Teachers' addresses are often in course announcements or the course overview.
 - Study guides: list_unit_items for the units, then read_files on the lecture slides, notes and worksheets; get_course_overview and get_quizzes for what a test covers.
 Parts of the API can be off for students at some schools; tools then say "not available to students at this school" and carry on. If a tool fails with SESSION_EXPIRED, times out or returns nothing, call sign_in_again before giving up: on "signed_in" retry the failed call; on "in_progress" call sign_in_again again. Only if sign_in_again itself fails with SESSION_EXPIRED must the user log in again (d2l-mcp-auth); pass on its message.`;
 
@@ -94,6 +97,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
   for (const [name, tool] of Object.entries(readOnlyTools)) register(server, name, tool);
   if (options.enableDownload ?? true) register(server, 'download_file', fileTools.download_file);
   register(server, 'submit_assignment', submitTool(options.enableDownload ?? true));
+  if (emailEnabled()) {
+    for (const [name, tool] of Object.entries(emailTools(options.enableDownload ?? true))) register(server, name, tool);
+  }
   registerPrompts(server);
   registerResources(server);
   return server;

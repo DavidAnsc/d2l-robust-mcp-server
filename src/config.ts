@@ -252,6 +252,11 @@ export function fileTooLargeError(name = 'File'): Error {
   return new Error(`${name} is over the ${maxFileBytes() / MB} MB limit (D2L_MAX_FILE_MB).`);
 }
 
+/** Whether draft_email and send_email are offered (D2L_EMAIL=off leaves them out). */
+export function emailEnabled(): boolean {
+  return envFlag('D2L_EMAIL') !== false && process.env.D2L_EMAIL?.toLowerCase() !== 'off';
+}
+
 /** When set, download_file only writes inside this folder. */
 export function downloadRoot(): string | undefined {
   return process.env.D2L_DOWNLOAD_DIR || undefined;

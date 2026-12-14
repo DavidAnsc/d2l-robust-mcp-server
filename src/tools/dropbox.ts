@@ -1,8 +1,7 @@
-import * as fs from 'fs';
 import * as path from 'path';
 import { z } from 'zod';
 import { client } from '../client.js';
-import { courseIdParam, DAY_MS, resolveCourseId, toJson, ToolSet } from './common.js';
+import { courseIdParam, DAY_MS, GivenFile, givenFileSchema, loadGivenFiles, resolveCourseId, toJson, ToolSet } from './common.js';
 import {
   marshalAssignment,
   marshalAssignments,
@@ -16,7 +15,6 @@ import {
 } from '../utils/marshal.js';
 import { skipped, tolerant } from './tolerant.js';
 import { MIME_BY_EXTENSION } from './files.js';
-import { fileTooLargeError, maxFileBytes } from '../config.js';
 import { isDriveUrl } from '../drive-url.js';
 import { assignmentAttachmentRef, driveRef, feedbackFileRef, submissionFileRef } from './refs.js';
 
@@ -92,12 +90,6 @@ export const assignmentTools = {
   },
 } satisfies ToolSet;
 
-interface SubmitFile {
-  path?: string;
-  filename?: string;
-  contentBase64?: string;
-}
-
 /**
  * submit_assignment hands in files as the user. `allowLocalFiles`: whether files may be read
  * from this machine's disk by path (off for remote HTTP clients, like download_file).
@@ -108,40 +100,15 @@ export function submitTool(allowLocalFiles: boolean) {
     schema: {
       orgUnitId: courseIdParam,
       assignmentId: z.number().int().positive().describe('The assignment Id from get_assignments. Example: 37812'),
-      files: z
-        .array(
-          z.object({
-            path: z.string().optional().describe('Path of a file on this machine.'),
-            filename: z.string().optional().describe('Name to submit the file as (required with contentBase64; defaults to the path\'s name).'),
-            contentBase64: z.string().optional().describe('The file\'s bytes, base64-encoded, instead of a path.'),
-          })
-        )
-        .min(1)
-        .describe('The files to submit.'),
+      files: z.array(givenFileSchema('submit')).min(1).describe('The files to submit.'),
       comment: z.string().optional().describe('Optional comment to go with the submission.'),
     },
-    handler: async ({ orgUnitId, assignmentId, files, comment }: { orgUnitId?: number; assignmentId: number; files: SubmitFile[]; comment?: string }): Promise<string> => {
+    handler: async ({ orgUnitId, assignmentId, files, comment }: { orgUnitId?: number; assignmentId: number; files: GivenFile[]; comment?: string }): Promise<string> => {
       const course = resolveCourseId(orgUnitId);
-      const limit = maxFileBytes();
-      const loaded = files.map((f) => {
-        let data: Buffer;
-        let filename: string;
-        if (f.contentBase64 !== undefined) {
-          if (!f.filename) throw new Error('A file given as contentBase64 needs a filename.');
-          data = Buffer.from(f.contentBase64, 'base64');
-          filename = f.filename;
-        } else if (f.path) {
-          if (!allowLocalFiles) throw new Error('Local file paths are off on this server; send the file as filename + contentBase64.');
-          data = fs.readFileSync(f.path);
-          filename = f.filename || path.basename(f.path);
-        } else {
-          throw new Error('Each file needs a path or contentBase64.');
-        }
-        if (!data.length) throw new Error(`${filename} is empty.`);
-        if (data.length > limit) throw fileTooLargeError(filename);
-        const contentType = MIME_BY_EXTENSION[path.extname(filename).toLowerCase()] || 'application/octet-stream';
-        return { filename, data, contentType };
-      });
+      const loaded = loadGivenFiles(files, allowLocalFiles).map((f) => ({
+        ...f,
+        contentType: MIME_BY_EXTENSION[path.extname(f.filename).toLowerCase()] || 'application/octet-stream',
+      }));
       await client.submitToDropbox(course, assignmentId, loaded, comment ?? '');
       const list = loaded.map((f) => `- ${f.filename} (${(f.data.length / 1024).toFixed(1)} KB)`).join('\n');
       return `Submitted ${loaded.length} file(s) to assignment ${assignmentId}:\n${list}\nCheck it with get_assignment_submissions.`;
