@@ -1,3 +1,4 @@
+import { driveExports } from './tools/export.js';
 import { createServer as createHttpServer, IncomingMessage, Server, ServerResponse } from 'http';
 import { timingSafeEqual, createHash } from 'crypto';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -106,11 +107,11 @@ async function handleSessionPush(req: IncomingMessage, res: ServerResponse): Pro
   }
 }
 
-async function handleMcp(req: IncomingMessage, res: ServerResponse, opts: HttpOptions): Promise<void> {
+async function handleMcp(req: IncomingMessage, res: ServerResponse, opts: HttpOptions, exportTool?: ReturnType<typeof driveExports>['tool']): Promise<void> {
   // Stateless: a fresh MCP server + transport per request. No session map to leak or expire,
   // and the D2L token cache (module-level) is still shared across requests.
   // download_file writes to this machine's disk, so remote clients only get it when asked for.
-  const server = createServer({ enableDownload: opts.enableDownload ?? false });
+  const server = createServer({ exportTool, enableDownload: opts.enableDownload ?? false });
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -131,6 +132,7 @@ export function createHttpApp(opts: HttpOptions): Server {
     );
   }
 
+  const downloads = opts.token && opts.publicUrl?.startsWith('https://') ? driveExports(opts.publicUrl) : undefined;
   let oauth: OAuthServer | undefined;
   if (opts.oauth) {
     if (!opts.token) throw new Error('D2L_OAUTH needs D2L_HTTP_TOKEN: the sign-in page asks for it.');
@@ -147,6 +149,9 @@ export function createHttpApp(opts: HttpOptions): Server {
   return createHttpServer(async (req, res) => {
     const url = new URL(req.url || '/', 'http://localhost');
     try {
+      if (downloads && url.pathname.startsWith('/exports/') && (req.method === 'GET' || req.method === 'HEAD')) {
+        return downloads.serve(url.pathname, res);
+      }
       if (oauth && (await oauth.handle(req, res, url))) return;
 
       if (url.pathname === '/health') {
@@ -187,7 +192,7 @@ export function createHttpApp(opts: HttpOptions): Server {
         );
       }
 
-      await handleMcp(req, res, opts);
+      await handleMcp(req, res, opts, downloads?.tool);
     } catch (error) {
       console.error('HTTP request failed:', error);
       if (!res.headersSent) {

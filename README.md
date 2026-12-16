@@ -176,6 +176,7 @@ units, hourly keep-alive, expiry notifications, re-login with `--push`), see
 
 | Tool | What it returns |
 | --- | --- |
+| `export_google_file` | HTTP with a token and HTTPS `D2L_PUBLIC_URL`. Pass a Docs or Slides `url` and optional `format` (`pdf` by default or `editable` for DOCX/PPTX). GET `downloadUrl` before `expiresAt`. Anyone with the link can download that snapshot for five minutes. Keep it private. Restarting clears links. |
 | `download_file` | Saves a course file to disk (stdio only by default) and returns its text |
 | `get_session_status` | Whether the saved login still works |
 | `sign_in_again` | Signs in again now (with [automatic login](#automatic-login) if set up), waiting at most 40 s so the client doesn't give up; if sign-in takes longer it carries on in the background and the next call joins it |

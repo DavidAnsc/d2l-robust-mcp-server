@@ -203,3 +203,45 @@ describe('POST /session (login pushed from a laptop)', () => {
     await new Promise((r) => off.close(r));
   });
 });
+
+describe('Google export downloads', () => {
+  it('serves only the requested snapshot until expiry', async () => {
+    const google = await import('../../src/google.js');
+    const data = Buffer.from('%PDF-1.7');
+    const fetchFile = vi.spyOn(google, 'fetchDriveFile').mockResolvedValue({
+      filename: 'Notes.pdf', data, contentType: 'application/pdf',
+    });
+    const app = createHttpApp({ host: '127.0.0.1', port: 0, token: TOKEN, publicUrl: 'https://school.example' });
+    const base = await listen(app);
+    const c = await connect(base + '/mcp', { Authorization: 'Bearer ' + TOKEN });
+    try {
+      const url = 'https://docs.google.com/document/d/abcdefghijk/edit';
+      const result = await c.callTool({ name: 'export_google_file', arguments: { url } });
+      const { downloadUrl, expiresAt } = JSON.parse((result.content as { text: string }[])[0].text);
+      expect(fetchFile).toHaveBeenCalledWith(url, 'pictures');
+      const link = base + new URL(downloadUrl).pathname;
+      expect((await fetch(link + 'x')).status).toBe(404);
+      const response = await fetch(link);
+      expect(response.headers.get('content-type')).toBe('application/pdf');
+      expect(await response.text()).toBe(data.toString());
+      const slides = 'https://docs.google.com/presentation/d/abcdefghijk/edit';
+      fetchFile.mockResolvedValueOnce({ filename: 'Deck.pptx', data: Buffer.from('PK\x03\x04'), contentType: 'application/zip' });
+      const pdf = await c.callTool({ name: 'export_google_file', arguments: { url: 'https://drive.google.com/open?id=abcdefghijk' } });
+      expect(pdf.isError).toBeFalsy();
+      expect(fetchFile).toHaveBeenLastCalledWith(expect.stringContaining('/presentation/d/abcdefghijk'), 'pictures');
+      const editable = { name: 'export_google_file', arguments: { url: slides, format: 'editable' } };
+      fetchFile.mockResolvedValueOnce({ filename: 'Deck.pptx', data: Buffer.from('PK\x03\x04'), contentType: 'application/zip' });
+      const deck = await c.callTool(editable);
+      expect(fetchFile).toHaveBeenCalledWith(slides, 'text');
+      expect(deck.isError).toBeFalsy();
+      fetchFile.mockResolvedValueOnce({ filename: 'Deck.pptx', data: Buffer.from('<html>Sign in</html>'), contentType: 'text/html' });
+      expect((await c.callTool(editable)).isError).toBe(true);
+      vi.spyOn(Date, 'now').mockReturnValue(Date.parse(expiresAt));
+      expect((await fetch(link)).status).toBe(404);
+    } finally {
+      vi.restoreAllMocks();
+      await c.close();
+      app.close();
+    }
+  });
+});
