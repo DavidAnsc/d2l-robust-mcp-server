@@ -3,10 +3,12 @@ import { mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
+vi.mock('../../src/google.js', () => ({ fetchDriveFile: vi.fn() }));
 vi.mock('../../src/gmail.js', () => ({ composeEmail: vi.fn() }));
 vi.mock('../../src/contacts.js', async (original) => ({ ...(await original<typeof import('../../src/contacts.js')>()), findContacts: vi.fn() }));
 
 import { findContacts } from '../../src/contacts.js';
+import { fetchDriveFile } from '../../src/google.js';
 import { composeEmail } from '../../src/gmail.js';
 import { bodyHtml, composeUrl, isGmailPage, mailMessage, parseAddresses, searchUrl } from '../../src/mail-message.js';
 import { emailTools } from '../../src/tools/gmail.js';
@@ -86,6 +88,25 @@ describe('draft_email and send_email', () => {
     vi.mocked(findContacts).mockReset();
   });
 
+  it('attaches Drive PDFs remotely without passing bytes through MCP', async () => {
+    const data = Buffer.from('%PDF-1.7');
+    vi.mocked(fetchDriveFile).mockResolvedValueOnce({ filename: 'lab.pdf', contentType: 'application/pdf', data });
+    vi.mocked(composeEmail).mockResolvedValueOnce({ action: 'draft', confirmed: true, found: true, url: '' });
+    await emailTools(false).draft_email.handler({ ...base, attachments: [{ driveUrl: 'abcdefghijk' }] });
+    expect(fetchDriveFile).toHaveBeenCalledWith('abcdefghijk', 'pictures');
+    expect(vi.mocked(composeEmail).mock.calls[0][1]).toEqual([{ filename: 'lab.pdf', data }]);
+  });
+
+  it('stops before composing when Drive returns a folder or invalid PDF', async () => {
+    vi.mocked(fetchDriveFile).mockResolvedValueOnce('folder').mockResolvedValueOnce({
+      filename: 'lab.pdf', contentType: 'application/octet-stream', data: Buffer.from('error'),
+    });
+    const args = { ...base, attachments: [{ driveUrl: 'abcdefghijk' }] };
+    await expect(emailTools(false).send_email.handler(args)).rejects.toThrow(/downloadable attachment/);
+    await expect(emailTools(false).send_email.handler(args)).rejects.toThrow(/PDF/);
+    expect(composeEmail).not.toHaveBeenCalled();
+  });
+
   it('drafts with attachments read from disk', async () => {
     vi.mocked(composeEmail).mockResolvedValue({ action: 'draft', confirmed: true, found: true, url: 'https://mail.google.com/mail/#drafts' });
     const dir = mkdtempSync(join(tmpdir(), 'gmail-test-'));
@@ -100,6 +121,15 @@ describe('draft_email and send_email', () => {
     expect(files[0].filename).toBe('lab.pdf');
     expect(files[0].data.toString()).toBe('pdf bytes');
     expect(action).toBe('draft');
+  });
+
+  it('reports converted Drive links separately from file attachments', async () => {
+    vi.mocked(composeEmail).mockResolvedValueOnce({ action: 'draft', confirmed: true, found: true, url: '', driveLinks: ['lab.pdf'] });
+    const out = JSON.parse(await emailTools(false).draft_email.handler({
+      ...base, attachments: [{ filename: 'lab.pdf', contentBase64: 'YWJj' }],
+    }) as string);
+    expect(out.convertedToDriveLinks).toEqual(['lab.pdf']);
+    expect(out.attachments).toBeUndefined();
   });
 
   it('sends, and warns when the message is not in Sent yet', async () => {

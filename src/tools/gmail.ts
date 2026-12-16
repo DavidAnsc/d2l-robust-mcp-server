@@ -7,11 +7,16 @@
  * from the read-only tools, and D2L_EMAIL=off leaves them out. `allowLocalFiles`: whether
  * attachments may be read from this machine's disk by path (off for remote HTTP clients).
  */
+import { basename } from 'node:path';
 import { z } from 'zod';
 import { Contact, findContacts, MAX_CONTACTS, pickContact } from '../contacts.js';
-import { composeEmail, MailAction } from '../gmail.js';
+import { composeEmail, MailAction, type MailAttachment } from '../gmail.js';
 import { describeMessage, mailMessage, MAX_RECIPIENTS, splitRecipients } from '../mail-message.js';
+import { fetchDriveFile } from '../google.js';
+import type { MailUploads } from './upload.js';
 import { GivenFile, givenFileSchema, loadGivenFiles, toJson, ToolDef } from './common.js';
+
+type EmailAttachment = GivenFile & { driveUrl?: string; uploadId?: string };
 
 interface EmailArgs {
   to: string | string[];
@@ -19,7 +24,7 @@ interface EmailArgs {
   bcc?: string | string[];
   subject: string;
   body: string;
-  attachments?: GivenFile[];
+  attachments?: EmailAttachment[];
 }
 
 const addresses = (what: string) =>
@@ -60,7 +65,11 @@ async function fillAddresses(args: EmailArgs): Promise<{ to: string[]; cc: strin
   return { to: fill(fields.to), cc: fill(fields.cc), bcc: fill(fields.bcc), filled };
 }
 
-function schema(allowLocalFiles: boolean) {
+function emailSchema(allowLocalFiles: boolean, uploads?: MailUploads) {
+  const file = givenFileSchema('attach');
+  const attachment = uploads || allowLocalFiles
+    ? file.omit({ contentBase64: true }).extend({ filename: z.string().optional().describe('Optional attachment name for a path.') }).strict()
+    : file;
   return {
     to: addresses('Recipients'),
     cc: addresses('Cc').optional(),
@@ -68,27 +77,94 @@ function schema(allowLocalFiles: boolean) {
     subject: z.string().min(1).describe('Subject line.'),
     body: z.string().min(1).describe('The message, as plain text. Line breaks are kept; the Gmail signature stays below it.'),
     attachments: z
-      .array(givenFileSchema('attach'))
+      .array(attachment.extend({
+        ...(uploads ? { uploadId: z.string().min(1).optional().describe('Use alone after prepare_email_upload and successful PUT. Preferred for local files.') } : {}),
+        driveUrl: z.string().trim().min(1).optional().describe('File URL or ID from search_drive or list_drive_folder. Docs, Sheets and Slides export as PDF. Other files keep their format.'),
+      }))
       .max(10)
       .optional()
       .describe(
-        allowLocalFiles
-          ? 'Files to attach: each a local path, or filename + contentBase64.'
-          : 'Files to attach: each filename + contentBase64 (local paths are off on this server).'
+        uploads && !allowLocalFiles
+          ? 'Use {uploadId} after prepare_email_upload and a successful PUT, or {driveUrl} for a Drive file. A client path only requests upload instructions.'
+          : allowLocalFiles
+          ? 'Use driveUrl or a local path per attachment.'
+          : 'Use driveUrl or filename + contentBase64 per attachment. Local paths are off.'
       ),
   };
 }
 
-function handler(action: MailAction, allowLocalFiles: boolean) {
+/** Older connectors can submit a client path to request an upload link. */
+function prepareClientUploads(attachments: EmailAttachment[], uploads: MailUploads) {
+  const pending = [];
+  for (const [index, file] of attachments.entries()) {
+    if (!file.path || file.contentBase64 !== undefined || file.driveUrl !== undefined || file.uploadId !== undefined) continue;
+    if (file.path.startsWith('upload:')) continue;
+    const filename = file.filename || basename(file.path.replace(/\\/g, '/'));
+    const { uploadUrl, uploadId, expiresAt } = uploads.prepare(filename);
+    pending.push({ index, filename, uploadUrl, uploadId, expiresAt, replacement: { path: 'upload:' + uploadId } });
+  }
+  if (!pending.length) return undefined;
+  return {
+    result: 'upload_required',
+    sent: false,
+    drafted: false,
+    pending,
+    next: 'Nothing was sent or drafted. PUT each raw file to its private uploadUrl with curl --fail --upload-file. After HTTP 201 replace each attachment at its zero-based index with its replacement object and call the same tool again. Keep URLs and IDs private.',
+  };
+}
+
+async function loadEmailAttachments(
+  attachments: EmailAttachment[],
+  allowLocalFiles: boolean,
+  uploads?: MailUploads
+): Promise<MailAttachment[]> {
+  const files: MailAttachment[] = [];
+  for (const attachment of attachments) {
+    if (uploads && !allowLocalFiles && attachment.path?.startsWith('upload:') && attachment.contentBase64 === undefined && attachment.driveUrl === undefined && attachment.uploadId === undefined) {
+      files.push(uploads.get(attachment.path.slice('upload:'.length)));
+      continue;
+    }
+    if (attachment.uploadId !== undefined) {
+      if (!uploads || Object.keys(attachment).length !== 1) throw new Error('Use uploadId alone on a server with email uploads enabled.');
+      files.push(uploads.get(attachment.uploadId));
+      continue;
+    }
+    if (attachment.driveUrl === undefined) {
+      files.push(...loadGivenFiles([attachment], allowLocalFiles));
+      continue;
+    }
+    if (attachment.path !== undefined || attachment.contentBase64 !== undefined) {
+      throw new Error('Use driveUrl alone, without path or contentBase64.');
+    }
+    const file = await fetchDriveFile(attachment.driveUrl, 'pictures');
+    if (typeof file === 'string' || !file.data.length || /^text\/html/i.test(file.contentType)) {
+      throw new Error('Drive did not return a downloadable attachment. Check the file link and permissions.');
+    }
+    const filename = attachment.filename || file.filename;
+    if (/\.pdf$/i.test(filename) && file.data.subarray(0, 5).toString() !== '%PDF-') {
+      throw new Error('Drive did not return a PDF. Try the direct Google Docs or Slides link.');
+    }
+    files.push({ filename, data: file.data });
+  }
+  return files;
+}
+
+function emailHandler(action: MailAction, allowLocalFiles: boolean, uploads?: MailUploads) {
   return async (args: EmailArgs): Promise<string> => {
-    const files = loadGivenFiles(args.attachments ?? [], allowLocalFiles);
+    const attachments = args.attachments ?? [];
+    if (uploads && !allowLocalFiles) {
+      const uploadRequest = prepareClientUploads(attachments, uploads);
+      if (uploadRequest) return toJson(uploadRequest);
+    }
+    const files = await loadEmailAttachments(attachments, allowLocalFiles, uploads);
     const { filled, ...recipients } = await fillAddresses(args);
     const message = mailMessage({ ...args, ...recipients });
     const result = await composeEmail(message, files, action);
-    const attached = files.map((f) => `${f.filename} (${(f.data.length / 1024).toFixed(1)} KB)`);
+    const attached = files.filter((f) => !result.driveLinks?.includes(f.filename)).map((f) => `${f.filename} (${(f.data.length / 1024).toFixed(1)} KB)`);
     const summary = {
       ...describeMessage(message),
       ...(Object.keys(filled).length ? { filledFromContacts: filled } : {}),
+      ...(result.driveLinks?.length ? { convertedToDriveLinks: result.driveLinks } : {}),
       ...(attached.length ? { attachments: attached } : {}),
     };
     if (action === 'draft') {
@@ -113,7 +189,7 @@ function handler(action: MailAction, allowLocalFiles: boolean) {
 }
 
 /** The email tools, keyed by MCP name. */
-export function emailTools(allowLocalFiles: boolean): Record<'find_contacts' | 'draft_email' | 'send_email', ToolDef> {
+export function emailTools(allowLocalFiles: boolean, uploads?: MailUploads): Record<'find_contacts' | 'draft_email' | 'send_email', ToolDef> {
   return {
     find_contacts: {
       description:
@@ -138,18 +214,19 @@ export function emailTools(allowLocalFiles: boolean): Record<'find_contacts' | '
         `Write an email in the user's school Gmail and save it in Drafts without sending it, so they can review it ` +
         `(e.g. a message to a teacher about an assignment). Up to ${MAX_RECIPIENTS} recipients and 10 attachments. ` +
         `Returns whether Gmail shows it in Drafts. Prefer this over send_email unless the user asked to send.`,
-      schema: schema(allowLocalFiles),
-      handler: handler('draft', allowLocalFiles),
+      schema: emailSchema(allowLocalFiles, uploads),
+      handler: emailHandler('draft', allowLocalFiles, uploads),
     },
     send_email: {
       description:
         `Send an email from the user's school Gmail account. This really sends it and can't be undone, so only call it ` +
         `when the user has asked to send, after showing them the recipients, subject, body and attachments and getting ` +
-        `their OK. A recipient given by name is filled in from contacts: look it up with find_contacts first and show the ` +
+        `their OK. If Gmail converts an attachment to Drive, Send may grant the sole recipient Viewer access to that file. ` +
+        `A recipient given by name is filled in from contacts: look it up with find_contacts first and show the ` +
         `user the address. To let them review first, use draft_email. Returns whether the message shows in Sent; if it doesn't, ` +
         `don't send again without asking.`,
-      schema: schema(allowLocalFiles),
-      handler: handler('send', allowLocalFiles),
+      schema: emailSchema(allowLocalFiles, uploads),
+      handler: emailHandler('send', allowLocalFiles, uploads),
     },
   };
 }

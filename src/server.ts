@@ -1,3 +1,4 @@
+import type { MailUploads } from './tools/upload.js';
 import { createRequire } from 'module';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -28,6 +29,7 @@ export interface ServerOptions {
   /** Register download_file (it writes files to this machine's disk). Default true. */
   enableDownload?: boolean;
   exportTool?: ToolDef;
+  uploads?: MailUploads;
 }
 
 /** Every tool that only reads from Brightspace. */
@@ -88,8 +90,8 @@ How the tools fit together:
 - Interactive content (SCORM, e.g. Articulate Rise/Storyline; topics of kind "scorm") has no file: read it with read_interactive, using steps to go through multi-screen content.
 - Submitting: submit_assignment hands in files for real. Only use it when the user asks, after confirming the assignment and files with them.
 - Assignment guides: get_assignment (instructions, rubric, weight, attachments) + find_related (content and announcements about it) + get_assignment_submissions (feedback).
-- Google Drive: course items that link to Google Docs/Sheets/Slides/Drive files have read refs with source "google_drive"; use read_file with asImages=true for layout, or export_google_file when available for a downloadable PDF or editable copy. list_drive_folder lists a Drive folder; search_drive searches the user's school Drive. Google sign-in is automatic; if a call fails with GOOGLE_SIGN_IN_NEEDED, call google_sign_in once, then retry.
-- Email: draft_email saves a message in the user's school Gmail Drafts for them to review; send_email sends it for real. Only send when the user asks, after confirming recipients, subject, body and attachments with them. A recipient can be given by name; find_contacts looks names up in the school Gmail contacts and directory (check the address with the user before sending). Teachers' addresses are also often in course announcements or the course overview.
+- Google Drive: course items that link to Google Docs/Sheets/Slides/Drive files have read refs with source "google_drive"; use read_file with asImages=true for layout, or export_google_file when available for a downloadable PDF or editable copy. list_drive_folder lists a Drive folder; search_drive searches the user's school Drive. Google sign-in is automatic. If Drive, Gmail or contacts return GOOGLE_SIGN_IN_NEEDED, call google_sign_in. While it returns in_progress, call it again. After signed_in, retry the original call. If Gmail could already have sent the message, check Sent before any retry.
+- Email: draft_email saves a message in the user's school Gmail Drafts for them to review; send_email sends it for real. Only send when the user asks, after confirming recipients, subject, body and attachments with them. A recipient can be given by name; find_contacts looks names up in the school Gmail contacts and directory (check the address with the user before sending). For local attachments use prepare_email_upload when available, PUT the raw file, then attach its uploadId. For Drive attachments use driveUrl with a file URL or ID from search_drive or list_drive_folder. Teachers' addresses are also often in course announcements or the course overview.
 - Study guides: list_unit_items for the units, then read_files on the lecture slides, notes and worksheets; get_course_overview and get_quizzes for what a test covers.
 Parts of the API can be off for students at some schools; tools then say "not available to students at this school" and carry on. If a tool fails with SESSION_EXPIRED, times out or returns nothing, call sign_in_again before giving up: on "signed_in" retry the failed call; on "in_progress" call sign_in_again again. Only if sign_in_again itself fails with SESSION_EXPIRED must the user log in again (d2l-mcp-auth); pass on its message.`;
 
@@ -100,7 +102,8 @@ export function createServer(options: ServerOptions = {}): McpServer {
   if (options.enableDownload ?? true) register(server, 'download_file', fileTools.download_file);
   register(server, 'submit_assignment', submitTool(options.enableDownload ?? true));
   if (emailEnabled()) {
-    for (const [name, tool] of Object.entries(emailTools(options.enableDownload ?? true))) register(server, name, tool);
+    if (options.uploads) register(server, 'prepare_email_upload', options.uploads.tool);
+    for (const [name, tool] of Object.entries(emailTools(options.enableDownload ?? true, options.uploads))) register(server, name, tool);
   }
   registerPrompts(server);
   registerResources(server);

@@ -15,9 +15,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';
 import { sel, type Browser as BrowserContext, type BrowserPage, type Selector } from './browser.js';
+import { accessRequest, checkAccess } from './gmail-access.js';
 import { googleEmail } from './config.js';
 import { onSignInPage, SIGNED_OUT, withGoogle } from './google.js';
-import { bodyHtml, composeUrl, GMAIL_ORIGIN, isGmailPage, MailMessage, searchUrl } from './mail-message.js';
+import { composeUrl, GMAIL_ORIGIN, isGmailPage, MailMessage, searchUrl } from './mail-message.js';
 
 export type MailAction = 'draft' | 'send';
 
@@ -28,6 +29,7 @@ export interface MailAttachment {
 
 export interface MailResult {
   action: MailAction;
+  driveLinks?: string[];
   /** Gmail confirmed it: the draft saved, or the message left the compose window. */
   confirmed: boolean;
   /** Found afterwards in Drafts (draft) or Sent (send). */
@@ -85,8 +87,11 @@ export async function composeEmail(message: MailMessage, attachments: MailAttach
       await checkRecipients(page, message);
       if (paths.length) await attach(page, paths);
       await context.networkEvents(); // from here on: requests made because of the body and the send
-      await typeBody(page, message.body);
-      return action === 'draft' ? finishDraft(context, page, message, account) : finishSend(context, page, message, account);
+      const driveLinks = await typeBody(page, message.body, paths.map((path) => basename(path)));
+      const result = action === 'draft'
+        ? await finishDraft(context, page, message, account)
+        : await finishSend(context, page, message, driveLinks, account);
+      return driveLinks.length ? { ...result, driveLinks } : result;
     });
   } finally {
     if (dir) rmSync(dir, { recursive: true, force: true });
@@ -140,12 +145,16 @@ async function attach(page: BrowserPage, paths: string[]): Promise<void> {
   throw new Error(`Gmail did not finish uploading the attachments within ${UPLOAD_WAIT_MS / 1000}s. Nothing was sent.`);
 }
 
-/** Put the body at the top of the editor (above any signature), as if pasted. */
-async function typeBody(page: BrowserPage, body: string): Promise<void> {
+/**
+ * Put the body at the top of the editor (above any signature), as if typed.
+ * Gmail enforces Trusted Types, so `insertHTML` (an HTML sink) is refused;
+ * `insertText` and `insertLineBreak` take plain text and are allowed.
+ */
+async function typeBody(page: BrowserPage, body: string, filenames: string[]): Promise<string[]> {
   const [editor] = await page.find(BODY);
   if (!editor) throw new Error("Gmail's compose window has no message box. Nothing was sent or saved.");
-  const text = await page.evaluate<string>(
-    `const [el, html] = arguments;
+  const { text, links } = await page.evaluate<{ text: string; links: string[] }>(
+    `const [el, lines] = arguments;
      el.focus();
      const range = document.createRange();
      range.setStart(el, 0);
@@ -153,15 +162,20 @@ async function typeBody(page: BrowserPage, body: string): Promise<void> {
      const s = window.getSelection();
      s.removeAllRanges();
      s.addRange(range);
-     document.execCommand('insertHTML', false, html);
-     return el.innerText;`,
+     lines.forEach((line, i) => {
+       if (i > 0) document.execCommand('insertLineBreak');
+       if (line) document.execCommand('insertText', false, line);
+     });
+     const links = [...el.querySelectorAll('a')].filter(a => a.hostname === 'drive.google.com');
+     return { text: el.innerText, links: links.map(a => a.innerText.trim()) };`,
     editor,
     // A blank line after it, so it doesn't run into the signature.
-    `${bodyHtml(body)}<br><br>`
+    [...body.replace(/\r\n?/g, '\n').split('\n'), '', '']
   );
   const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
   const firstLine = squash(body.split('\n').find((l) => l.trim()) ?? '');
   if (!squash(text).includes(firstLine)) throw new Error('Could not type the message into Gmail. Nothing was sent or saved.');
+  return filenames.filter((name) => links.includes(name));
 }
 
 /** Gmail's Save requests seen since the last look: which started, and which got an answer. */
@@ -189,25 +203,45 @@ async function finishDraft(context: BrowserContext, page: BrowserPage, message: 
   return { action: 'draft', confirmed: saved, found, url: `${GMAIL_ORIGIN}/mail/#drafts` };
 }
 
-async function finishSend(context: BrowserContext, page: BrowserPage, message: MailMessage, account?: string): Promise<MailResult> {
+async function finishSend(context: BrowserContext, page: BrowserPage, message: MailMessage, driveLinks: string[], account?: string): Promise<MailResult> {
   const seen = { started: new Set<string>(), ok: new Set<string>(), done: new Set<string>() };
+  const request = driveLinks.length ? await accessRequest(page, message, driveLinks) : null;
   if (await page.isVisible(SEND)) await page.click(SEND);
   else await page.press(BODY, ['Control', 'Enter']);
 
-  // The compose window closes once Gmail takes the message; a dialog means it did not.
-  let deadline = Date.now() + SEND_WAIT_MS;
-  for (;;) {
+  // Usually the compose window closes, or Gmail shows its "Undo" toast, once it takes the
+  // message; a dialog means it did not. On the full-page compose (tf=cm) the Subject box can
+  // stay on screen after sending, so neither showing is not proof of failure: Sent decides below.
+  const conversion = driveLinks.length ? `Gmail converted ${driveLinks.join(', ')} to Google Drive links. ` : '';
+  let taken = false;
+  let shared = false;
+  let sendDeadline = Date.now() + SEND_WAIT_MS;
+  while (Date.now() < sendDeadline) {
     await page.wait(500);
+    if (driveLinks.length) {
+      const access = await checkAccess(page, request, shared);
+      if (access === 'confirmed') {
+        shared = true;
+        sendDeadline = Date.now() + SEND_WAIT_MS;
+        continue;
+      }
+      if (access === 'waiting') continue;
+      if (access === 'review') {
+        throw new Error(`${conversion}Gmail needs Drive access approval. Could not verify recipient-only Viewer access for this file. Review the draft in Gmail instead of resending: ${searchUrl(message, 'drafts', account)}`);
+      }
+    }
     const dialog = await dialogText(page);
-    if (dialog) throw new Error(`Gmail did not send the message: ${dialog}. It was left unsent (Gmail may keep it in Drafts).`);
-    if (!(await page.isVisible(SUBJECT))) break;
-    if (Date.now() > deadline) throw new Error('Gmail did not take the message (the compose window stayed open). It was not sent.');
+    if (dialog) throw new Error(`${conversion}Gmail did not send the message: ${dialog}. It was left unsent (Gmail may keep it in Drafts).`);
+    if ((await page.isVisible(UNDO)) || (!driveLinks.length && !(await page.isVisible(SUBJECT)))) {
+      taken = true;
+      break;
+    }
   }
 
   // Gmail holds a sent message for a few seconds so it can be undone, and only then sends it
   // from the page. Closing the browser before that would cancel it, so wait it out.
   const closedAt = Date.now();
-  deadline = closedAt + UNDO_WAIT_MS;
+  const deadline = closedAt + UNDO_WAIT_MS;
   while (Date.now() < deadline) {
     await page.wait(1000);
     await saveRequests(context, seen);
@@ -217,7 +251,14 @@ async function finishSend(context: BrowserContext, page: BrowserPage, message: M
   }
 
   const found = await findMessage(page, message, 'sent', account);
-  return { action: 'send', confirmed: true, found, url: `${GMAIL_ORIGIN}/mail/#sent` };
+  if (!found && (!taken || driveLinks.length)) {
+    const draft = await findMessage(page, message, 'drafts', account);
+    const status = draft ? 'A matching draft exists.' : 'Check Sent and Drafts before retrying.';
+    const advice = shared ? ' The Viewer access prompt was accepted. Check Sent before taking any further action.'
+      : driveLinks.length ? ' Review the recipient’s Drive access in Gmail.' : '';
+    throw new Error(`Gmail did not confirm sending or find a Sent match. ${conversion}${status}${advice} Do not resend automatically. ${searchUrl(message, 'drafts', account)}`);
+  }
+  return { action: 'send', confirmed: taken, found, url: `${GMAIL_ORIGIN}/mail/#sent` };
 }
 
 /**
@@ -228,7 +269,8 @@ async function findMessage(page: BrowserPage, message: MailMessage, folder: 'sen
   const target = searchUrl(message, folder, account);
   try {
     const current = await page.url();
-    if (isGmailPage(current) && !/[?&]view=cm\b/.test(current)) {
+    // Gmail turns the compose address (view=cm) into tf=cm; a hash change on that page doesn't search.
+    if (isGmailPage(current) && !/[?&](view|tf)=cm\b/.test(current)) {
       await page.evaluate('location.hash = arguments[0]', new URL(target).hash);
     } else {
       await page.goto(target);
@@ -237,8 +279,9 @@ async function findMessage(page: BrowserPage, message: MailMessage, folder: 'sen
     while (Date.now() < deadline) {
       await page.wait(1000);
       const hit = await page.evaluate<boolean>(
-        `return [...document.querySelectorAll('tr.zA')].some((r) => r.getClientRects().length > 0 && r.innerText.includes(arguments[0]))`,
-        message.subject
+        `const ready = [...document.querySelectorAll('input')].some(i => i.value.includes(arguments[1]) && i.value.includes(arguments[2]));
+         return ready && [...document.querySelectorAll('tr.zA')].some(r => r.getClientRects().length > 0 && r.innerText.includes(arguments[0]));`,
+        message.subject, 'in:' + folder, message.to[0]
       );
       if (hit) return true;
     }

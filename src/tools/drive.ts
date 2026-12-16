@@ -8,7 +8,7 @@ import type { DriveEntry } from '../drive-url.js';
 
 /** A Drive listing entry with what to do next: open a folder, or read a file. */
 function withNextStep(e: DriveEntry) {
-  return { ...e, ...(e.kind === 'folder' ? { next: 'list_drive_folder with this url' } : { read: driveRef(e.url) }) };
+  return { ...e, ...(e.kind === 'folder' ? { next: 'Call list_drive_folder with this item’s url.' } : { read: driveRef(e.url) }) };
 }
 
 export const driveTools = {
@@ -34,7 +34,7 @@ export const driveTools = {
   search_drive: {
     description:
       `Search the user's school Google Drive (files they own and files shared with them) by words in the title or text. ` +
-      `Returns matches with a "read" ref for read_files. Use when a handout, slide deck or doc is not in D2L, or the ` +
+      `Use a file’s "read" ref with read_file or read_files, or its url as driveUrl in an email attachment. Follow folder results with list_drive_folder. Use when a handout, slide deck or doc is not in D2L, or the ` +
       `user names a Google file. Signs in to Google automatically with the school login.`,
     schema: {
       query: z.string().describe('Words to look for, as you would type them in Drive\'s search box.'),
@@ -53,8 +53,8 @@ export const driveTools = {
 
   google_sign_in: {
     description:
-      `Sign in to the school Google account (used for Google Drive files) automatically with the school login. Call it ` +
-      `when a Drive read fails with GOOGLE_SIGN_IN_NEEDED or times out. "signed_in": retry the call. "in_progress": ` +
+      `Sign in to the school Google account used by Drive, Gmail and contacts. Call it ` +
+      `when a Google tool returns GOOGLE_SIGN_IN_NEEDED. "signed_in": retry the call. "in_progress": ` +
       `call google_sign_in again. If it fails, tell the user its message.`,
     schema: {},
     handler: async (): Promise<string> => {

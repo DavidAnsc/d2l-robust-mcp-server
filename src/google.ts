@@ -197,10 +197,13 @@ export async function fetchDriveFile(link: string, purpose: FetchPurpose = 'text
   const start = parseDriveUrl(link);
   if (start.kind === 'folder') return folderText(await listDriveFolder(link));
 
-  const result = await withGoogle<DownloadedFile | DriveRef>(async (context) => {
+  return withGoogle<DownloadedFile | string>(async (context) => {
     const ref = await resolve(context, start);
     if (ref === SIGNED_OUT) return SIGNED_OUT;
-    if (ref.kind === 'folder') return ref;
+    if (ref.kind === 'folder') {
+      const folder = await loadDriveFolder(context, ref.id);
+      return folder === SIGNED_OUT ? SIGNED_OUT : folderText(folder);
+    }
     const target = exportUrl(ref, purpose)!;
     let got = await get(context, target.url);
     if (got === SIGNED_OUT) return SIGNED_OUT;
@@ -218,8 +221,6 @@ export async function fetchDriveFile(link: string, purpose: FetchPurpose = 'text
     if (target.ext && !filename.toLowerCase().endsWith(target.ext)) filename += target.ext;
     return { data: got.body, contentType: got.headers['content-type'] || 'application/octet-stream', filename };
   });
-  if ('kind' in result) return folderText(await listDriveFolder(viewUrl(result)));
-  return result;
 }
 
 export interface FolderListing {
@@ -232,13 +233,15 @@ export interface FolderListing {
 export async function listDriveFolder(link: string): Promise<FolderListing> {
   const ref = parseDriveUrl(link);
   if (ref.kind !== 'folder' && ref.kind !== 'unknown') throw new Error('That link is a file, not a folder: read it with read_file (source "google_drive").');
-  return withGoogle(async (context) => {
-    const got = await get(context, `https://drive.google.com/embeddedfolderview?id=${ref.id}`);
-    if (got === SIGNED_OUT) return SIGNED_OUT;
-    checkStatus(got, 'folder');
-    const { title, entries } = parseFolderView(got.body.toString('utf-8'));
-    return { title: title || ref.id, url: viewUrl({ kind: 'folder', id: ref.id }), entries };
-  });
+  return withGoogle((context) => loadDriveFolder(context, ref.id));
+}
+
+async function loadDriveFolder(context: BrowserContext, id: string): Promise<FolderListing | typeof SIGNED_OUT> {
+  const got = await get(context, `https://drive.google.com/embeddedfolderview?id=${id}`);
+  if (got === SIGNED_OUT) return SIGNED_OUT;
+  checkStatus(got, 'folder');
+  const { title, entries } = parseFolderView(got.body.toString('utf-8'));
+  return { title: title || id, url: viewUrl({ kind: 'folder', id }), entries };
 }
 
 function folderText(folder: FolderListing): string {

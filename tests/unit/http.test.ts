@@ -62,6 +62,15 @@ describe('HTTP transport', () => {
     resetSessionStatus();
   });
 
+  it('accepts MCP requests above the SDK default of 4 MB', async () => {
+    const res = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}`, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { padding: 'a'.repeat(4 * 1024 * 1024) } }),
+    });
+    expect(await res.json()).toMatchObject({ id: 1, result: {} });
+  });
+
   it('rejects requests with no token', async () => {
     const res = await fetch(`${base}/mcp`, { method: 'POST', body: '{}' });
     expect(res.status).toBe(401);
@@ -201,6 +210,49 @@ describe('POST /session (login pushed from a laptop)', () => {
     const url = await listen(off);
     expect((await fetch(`${url}/session`, { method: 'POST', headers: auth, body: session() })).status).toBe(403);
     await new Promise((r) => off.close(r));
+  });
+});
+
+describe('Direct email uploads', () => {
+  it('accepts one exact-size PUT and resolves the ID before composing', async () => {
+    const gmail = await import('../../src/gmail.js');
+    const compose = vi.spyOn(gmail, 'composeEmail').mockResolvedValue({ action: 'draft', confirmed: true, found: true, url: '' });
+    const app = createHttpApp({ host: '127.0.0.1', port: 0, token: TOKEN, publicUrl: 'https://school.example' });
+    const base = await listen(app);
+    const c = await connect(base + '/mcp', { Authorization: 'Bearer ' + TOKEN });
+    try {
+      const body = Buffer.from('%PDF-1.7');
+      const result = await c.callTool({ name: 'prepare_email_upload', arguments: { filename: 'notes.pdf', size: body.length } });
+      const { uploadUrl, uploadId } = JSON.parse((result.content as { text: string }[])[0].text);
+      const url = base + new URL(uploadUrl).pathname;
+      const draft = { name: 'draft_email', arguments: { to: 'test@example.org', subject: 'Notes', body: 'Hi', attachments: [{ uploadId }] } };
+      expect((await c.callTool(draft)).isError).toBe(true);
+      expect(compose).not.toHaveBeenCalled();
+      expect((await fetch(url, { method: 'PUT', body: 'bad' })).status).toBe(400);
+      expect((await fetch(url, { method: 'PUT', body })).status).toBe(201);
+      expect((await fetch(url, { method: 'PUT', body })).status).toBe(409);
+      await c.callTool(draft);
+      expect(compose).toHaveBeenCalledWith(expect.anything(), [{ filename: 'notes.pdf', data: body }], 'draft');
+
+      const legacy = { ...draft, arguments: { ...draft.arguments, attachments: [{ path: '/etc/hosts' }] } };
+      const prepared = await c.callTool(legacy);
+      const response = JSON.parse((prepared.content as { text: string }[])[0].text);
+      expect(response).toMatchObject({ result: 'upload_required', sent: false, drafted: false });
+      expect(compose).toHaveBeenCalledTimes(1);
+      const [pending] = response.pending;
+      expect((await fetch(base + new URL(pending.uploadUrl).pathname, { method: 'PUT', body })).status).toBe(201);
+      legacy.arguments.attachments = [pending.replacement];
+      await c.callTool(legacy);
+      expect(compose).toHaveBeenLastCalledWith(expect.anything(), [{ filename: 'hosts', data: body }], 'draft');
+
+      const inline = { filename: 'notes.pdf', contentBase64: body.toString('base64') };
+      expect((await c.callTool({ ...draft, arguments: { ...draft.arguments, attachments: [inline] } })).isError).toBe(true);
+      expect(compose).toHaveBeenCalledTimes(2);
+    } finally {
+      compose.mockRestore();
+      await c.close();
+      app.close();
+    }
   });
 });
 

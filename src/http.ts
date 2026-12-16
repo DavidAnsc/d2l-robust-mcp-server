@@ -1,3 +1,4 @@
+import { mailUploads, type MailUploads } from './tools/upload.js';
 import { driveExports } from './tools/export.js';
 import { createServer as createHttpServer, IncomingMessage, Server, ServerResponse } from 'http';
 import { timingSafeEqual, createHash } from 'crypto';
@@ -5,7 +6,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { HttpConfig } from './config.js';
 import { createServer } from './server.js';
 import { importCookies } from './auth.js';
-import { d2lHost, sessionPath } from './config.js';
+import { d2lHost, emailEnabled, maxFileBytes, sessionPath } from './config.js';
 import { join } from 'path';
 import { OAuthServer } from './oauth.js';
 import { getSessionStatus, parseExportFile, SessionExpiredError } from './session.js';
@@ -57,10 +58,11 @@ function readBody(req: IncomingMessage, limit: number): Promise<string> {
     let size = 0;
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => {
+      if (size > limit) return;
       size += chunk.length;
       if (size > limit) {
         reject(new Error('too large'));
-        req.destroy();
+        chunks.length = 0;
         return;
       }
       chunks.push(chunk);
@@ -107,11 +109,23 @@ async function handleSessionPush(req: IncomingMessage, res: ServerResponse): Pro
   }
 }
 
-async function handleMcp(req: IncomingMessage, res: ServerResponse, opts: HttpOptions, exportTool?: ReturnType<typeof driveExports>['tool']): Promise<void> {
+async function handleMcp(req: IncomingMessage, res: ServerResponse, opts: HttpOptions, exportTool?: ReturnType<typeof driveExports>['tool'], uploads?: MailUploads): Promise<void> {
+  // The SDK's 4 MB parser cuts off Base64 uploads. Allow one full file plus JSON overhead.
+  const limit = 4 * Math.ceil(maxFileBytes() / 3) + 1024 * 1024;
+  if (Number(req.headers['content-length']) > limit) return sendJson(res, 413, { error: 'MCP request too large' });
+  let body: unknown;
+  try {
+    body = JSON.parse(await readBody(req, limit));
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return sendJson(res, 400, { jsonrpc: '2.0', error: { code: -32700, message: 'Parse error' }, id: null });
+    }
+    return sendJson(res, 413, { error: 'MCP request too large' });
+  }
   // Stateless: a fresh MCP server + transport per request. No session map to leak or expire,
   // and the D2L token cache (module-level) is still shared across requests.
   // download_file writes to this machine's disk, so remote clients only get it when asked for.
-  const server = createServer({ exportTool, enableDownload: opts.enableDownload ?? false });
+  const server = createServer({ exportTool, uploads, enableDownload: opts.enableDownload ?? false });
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -121,7 +135,7 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse, opts: HttpOp
     void server.close();
   });
   await server.connect(transport);
-  await transport.handleRequest(req, res);
+  await transport.handleRequest(req, res, body);
 }
 
 export function createHttpApp(opts: HttpOptions): Server {
@@ -133,6 +147,7 @@ export function createHttpApp(opts: HttpOptions): Server {
   }
 
   const downloads = opts.token && opts.publicUrl?.startsWith('https://') ? driveExports(opts.publicUrl) : undefined;
+  const uploads = downloads && emailEnabled() ? mailUploads(opts.publicUrl!) : undefined;
   let oauth: OAuthServer | undefined;
   if (opts.oauth) {
     if (!opts.token) throw new Error('D2L_OAUTH needs D2L_HTTP_TOKEN: the sign-in page asks for it.');
@@ -149,6 +164,9 @@ export function createHttpApp(opts: HttpOptions): Server {
   return createHttpServer(async (req, res) => {
     const url = new URL(req.url || '/', 'http://localhost');
     try {
+      if (uploads && req.method === 'PUT' && url.pathname.startsWith('/mail-uploads/')) {
+        return await uploads.put(url.pathname.slice('/mail-uploads/'.length), req, res);
+      }
       if (downloads && url.pathname.startsWith('/exports/') && (req.method === 'GET' || req.method === 'HEAD')) {
         return downloads.serve(url.pathname, res);
       }
@@ -192,7 +210,7 @@ export function createHttpApp(opts: HttpOptions): Server {
         );
       }
 
-      await handleMcp(req, res, opts, downloads?.tool);
+      await handleMcp(req, res, opts, downloads?.tool, uploads);
     } catch (error) {
       console.error('HTTP request failed:', error);
       if (!res.headersSent) {
