@@ -27,6 +27,7 @@ export const VERSION = pkg.version;
 export interface ServerOptions {
   /** Register download_file (it writes files to this machine's disk). Default true. */
   enableDownload?: boolean;
+  exportTool?: ToolDef;
 }
 
 /** Every tool that only reads from Brightspace. */
@@ -87,7 +88,7 @@ How the tools fit together:
 - Interactive content (SCORM, e.g. Articulate Rise/Storyline; topics of kind "scorm") has no file: read it with read_interactive, using steps to go through multi-screen content.
 - Submitting: submit_assignment hands in files for real. Only use it when the user asks, after confirming the assignment and files with them.
 - Assignment guides: get_assignment (instructions, rubric, weight, attachments) + find_related (content and announcements about it) + get_assignment_submissions (feedback).
-- Google Drive: course items that link to Google Docs/Sheets/Slides/Drive files have read refs with source "google_drive"; read them like any file. list_drive_folder lists a Drive folder; search_drive searches the user's school Drive. Google sign-in is automatic; if a call fails with GOOGLE_SIGN_IN_NEEDED, call google_sign_in once, then retry.
+- Google Drive: course items that link to Google Docs/Sheets/Slides/Drive files have read refs with source "google_drive"; use read_file with asImages=true for layout, or export_google_file when available for a downloadable PDF or editable copy. list_drive_folder lists a Drive folder; search_drive searches the user's school Drive. Google sign-in is automatic; if a call fails with GOOGLE_SIGN_IN_NEEDED, call google_sign_in once, then retry.
 - Email: draft_email saves a message in the user's school Gmail Drafts for them to review; send_email sends it for real. Only send when the user asks, after confirming recipients, subject, body and attachments with them. Teachers' addresses are often in course announcements or the course overview.
 - Study guides: list_unit_items for the units, then read_files on the lecture slides, notes and worksheets; get_course_overview and get_quizzes for what a test covers.
 Parts of the API can be off for students at some schools; tools then say "not available to students at this school" and carry on. If a tool fails with SESSION_EXPIRED, times out or returns nothing, call sign_in_again before giving up: on "signed_in" retry the failed call; on "in_progress" call sign_in_again again. Only if sign_in_again itself fails with SESSION_EXPIRED must the user log in again (d2l-mcp-auth); pass on its message.`;
@@ -95,6 +96,7 @@ Parts of the API can be off for students at some schools; tools then say "not av
 export function createServer(options: ServerOptions = {}): McpServer {
   const server = new McpServer({ name: 'd2l-brightspace', version: VERSION }, { instructions: INSTRUCTIONS });
   for (const [name, tool] of Object.entries(readOnlyTools)) register(server, name, tool);
+  if (options.exportTool) register(server, 'export_google_file', options.exportTool);
   if (options.enableDownload ?? true) register(server, 'download_file', fileTools.download_file);
   register(server, 'submit_assignment', submitTool(options.enableDownload ?? true));
   if (emailEnabled()) {
