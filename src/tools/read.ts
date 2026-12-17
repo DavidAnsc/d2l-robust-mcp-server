@@ -3,7 +3,7 @@ import { client, D2LApiError, DownloadedFile } from '../client.js';
 import { extractFile, Extracted, pagePictures, parsePageRange, partsLabel, sliceText } from '../extract.js';
 import { formatFileSize, RawTopic } from '../utils/marshal.js';
 import { fetchWithSession } from './files.js';
-import { courseIdParam, resolveCourseId, ToolContent, ToolSet } from './common.js';
+import { courseIdParam, resolveCourseId, toJson, ToolContent, ToolSet } from './common.js';
 import { cacheDir } from '../config.js';
 import { diskCacheGet, diskCachePut } from '../cache.js';
 import { mapLimit } from '../content-tree.js';
@@ -354,6 +354,28 @@ export async function readFiles(args: BatchArgs): Promise<ToolContent[]> {
 const id = (what: string) => z.number().int().positive().optional().describe(what);
 
 export const readTools = {
+  search_file: {
+    description: 'Find relevant text passages in one file using case-insensitive query words. Returns excerpts, character offsets and page/slide markers when present. Pass a hit read ref to read_file for context. Images without extracted text cannot be searched.',
+    schema: { read: readRefSchema, query: z.string().trim().min(1), limit: z.number().int().min(1).max(20).optional() },
+    handler: async (args: { read: ReadArgs; query: string; limit?: number }): Promise<string> => {
+      const file = await loadFile(args.read, { preferCache: true });
+      if (typeof file === 'string') return toJson({ matches: [], note: file });
+      const text = file.extracted.text;
+      const terms = [...new Set(args.query.toLowerCase().split(/\s+/).filter(Boolean))];
+      const matches: Array<{ excerpt: string; offset: number; location: string; score: number; read: ReadArgs }> = [];
+      for (let offset = 0; offset < text.length; offset += 800) {
+        const excerpt = text.slice(offset, offset + 1000);
+        const lower = excerpt.toLowerCase();
+        const score = terms.filter((term) => lower.includes(term)).length;
+        if (!score) continue;
+        const marker = [...text.slice(0, offset + (excerpt.match(/^--- (?:Page|Slide|Sheet) [^\n]+? ---/)?.[0].length ?? 0)).matchAll(/--- (Page|Slide|Sheet) ([^\n]+?) ---/g)].at(-1);
+        matches.push({ excerpt, offset, location: marker ? marker[1] + ' ' + marker[2] : 'Character ' + offset,
+          score, read: { ...args.read, offset, maxChars: 2000 } });
+      }
+      matches.sort((a, b) => b.score - a.score || a.offset - b.offset);
+      return toJson({ filename: file.filename, totalMatches: matches.length, matches: matches.slice(0, args.limit ?? 5), note: file.extracted.note });
+    },
+  },
   read_file: {
     description:
       'Open one file by passing its "read" ref as the arguments. Returns extracted text or the original image. ' +

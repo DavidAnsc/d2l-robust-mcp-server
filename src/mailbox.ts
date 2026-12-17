@@ -27,30 +27,56 @@ async function mailbox<T>(route: Parameters<typeof mailboxUrl>[0], read: (page: 
   });
 }
 
+export interface MailSearchPage {
+  rows: MailRow[];
+  hasMore: boolean;
+}
+
 export async function searchMail(query: string): Promise<MailRow[]> {
+  return (await searchMailPage(query)).rows;
+}
+
+/** Gmail's initial /p2 URL can show page-one rows. Navigate with its real Next button. */
+export async function searchMailPage(query: string, gmailPage = 1): Promise<MailSearchPage> {
+  if (!Number.isInteger(gmailPage) || gmailPage < 1) throw new Error('Invalid Gmail page.');
   return mailbox({ query }, async (page) => {
-    // Gmail initially paints the inbox. Require the requested search and a settled list.
-    for (let i = 0; i < 30; i++) {
-      await page.wait(500);
-      const rows = await page.evaluate<MailRow[] | null>(`
-        const visible = el => el.getClientRects().length > 0;
-        if (![...document.querySelectorAll('input')].some(el => visible(el) && el.value.trim() === arguments[0])) return null;
-        const main = [...document.querySelectorAll('[role=main]')].find(visible);
-        if (!main || main.querySelector('[aria-busy=true]')) return null;
-        const rows = [...main.querySelectorAll('tr.zA')].filter(visible);
-        if (!rows.length && ![...main.querySelectorAll('td.TC, .v1')].some(visible)) return null;
-        return rows.map(row => ({
-          threadId: row.querySelector('[data-legacy-thread-id]')?.getAttribute('data-legacy-thread-id') || '',
-          subject: row.querySelector('.bog')?.innerText.trim() || '',
-          participants: [...new Set([...row.querySelectorAll('[email]')].map(e => e.getAttribute('email')))],
-          snippet: row.querySelector('.y2')?.innerText.trim() || '',
-          date: row.querySelector('td.xW [title]')?.title || '',
-          unread: row.classList.contains('zE'),
-          grouped: /\\(\\d+\\)/.test(row.querySelector('.yW')?.innerText || '')
-        }));`, query);
-      if (rows !== null && (rows.length || i >= 3)) return rows;
+    let previous = '';
+    for (let current = 1; current <= gmailPage; current++) {
+      let result: MailSearchPage | null = null;
+      for (let i = 0; i < 30; i++) {
+        await page.wait(500);
+        result = await page.evaluate<MailSearchPage | null>(`
+          const visible = el => el.getClientRects().length > 0;
+          if (arguments[1] > 1 && !location.hash.endsWith('/p' + arguments[1])) return null;
+          if (![...document.querySelectorAll('input')].some(el => visible(el) && el.value.trim() === arguments[0])) return null;
+          const main = [...document.querySelectorAll('[role=main]')].find(visible);
+          if (!main || main.querySelector('[aria-busy=true]')) return null;
+          const rows = [...main.querySelectorAll('tr.zA')].filter(visible);
+          if (!rows.length && ![...main.querySelectorAll('td.TC, .v1')].some(visible)) return null;
+          const next = [...document.querySelectorAll('.amD.T-I-Js-Gs')].find(visible);
+          return {
+            hasMore: !!next && next.getAttribute('aria-disabled') !== 'true' && !next.classList.contains('T-I-JE'),
+            rows: rows.map(row => ({
+              threadId: row.querySelector('[data-legacy-thread-id]')?.getAttribute('data-legacy-thread-id') || '',
+              subject: row.querySelector('.bog')?.innerText.trim() || '',
+              participants: [...new Set([...row.querySelectorAll('[email]')].map(e => e.getAttribute('email')))],
+              snippet: row.querySelector('.y2')?.innerText.trim() || '',
+              date: row.querySelector('td.xW [title]')?.title || '',
+              unread: row.classList.contains('zE'),
+              grouped: /\\(\\d+\\)/.test(row.querySelector('.yW')?.innerText || '')
+            }))
+          };`, query, current);
+        const signature = result?.rows.map((r) => r.threadId).join(',');
+        if (result && (result.rows.length || i >= 3) && (!previous || signature !== previous)) break;
+        result = null;
+      }
+      if (!result) throw new Error('Gmail search timed out. Results are unverified. Do not resend.');
+      if (current === gmailPage) return result;
+      if (!result.hasMore) return { rows: [], hasMore: false };
+      previous = result.rows.map((r) => r.threadId).join(',');
+      await page.click({ css: '.amD.T-I-Js-Gs' });
     }
-    throw new Error('Gmail search timed out. Results are unverified. Do not resend.');
+    throw new Error('Invalid Gmail page.');
   });
 }
 

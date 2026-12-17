@@ -81,3 +81,7 @@ Tools (`src/tools/`):
 
 - TypeScript `strict`, ESM with `.js` extensions in relative imports, two-space indentation, single quotes, semicolons.
 - Comments explain *why* in plain words; each module opens with a doc comment saying what it's for. Keep that up when adding files.
+
+## Raspberry Pi access
+
+Connect with `ssh -i ~/.ssh/id_to-pi davidan@192.168.1.73`.

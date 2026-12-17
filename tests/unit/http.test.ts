@@ -101,7 +101,7 @@ describe('HTTP transport', () => {
     expect(names).toContain('get_upcoming_due_dates');
     expect(names).toContain('get_session_status');
     expect(names).not.toContain('download_file');
-    expect(names).toHaveLength(48);
+    expect(names).toHaveLength(52);
     expect(names).toContain('read_file');
     await c.close();
   });

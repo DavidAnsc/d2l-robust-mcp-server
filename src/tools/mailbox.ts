@@ -1,6 +1,6 @@
 /** Gmail discovery and independent verification. No compose or send path is used here. */
 import { z } from 'zod';
-import { readThread, searchMail } from '../mailbox.js';
+import { readThread, searchMail, searchMailPage } from '../mailbox.js';
 import { mailLookup } from '../mail-message.js';
 import { DAY_MS, toJson, type ToolSet } from './common.js';
 import { listOptions, page, pageMetadata } from './paged.js';
@@ -54,11 +54,37 @@ async function list(args: z.infer<z.ZodObject<typeof filters>>, drafts: boolean)
   });
 }
 
+const inboxOptions = {
+  limit: z.number().int().min(1).max(100).optional().describe('Items per page, default 5.'),
+  offset: listOptions.offset,
+  gmailPage: z.number().int().min(1).optional().describe('Gmail results page, default 1. Use nextGmailPage after consuming nextOffset.'),
+};
+async function inbox(args: { query?: string; limit?: number; offset?: number; gmailPage?: number }): Promise<string> {
+  // Group caller terms so an OR cannot escape the inbox constraint.
+  const query = args.query ? 'in:inbox (' + args.query + ')' : 'in:inbox';
+  const { rows, hasMore } = await searchMailPage(query, args.gmailPage ?? 1);
+  const result = page(rows, { ...args, limit: args.limit ?? 5 });
+  return toJson({ ...result,
+    items: result.items.map((r) => ({ sender: r.participants, subject: r.subject, date: r.date, unread: r.unread, snippet: r.snippet, threadId: r.threadId })),
+    gmailPage: args.gmailPage ?? 1,
+    nextGmailPage: hasMore ? (args.gmailPage ?? 1) + 1 : null,
+    scope: 'Gmail conversations, newest first. total counts this Gmail page. Follow nextOffset first, then nextGmailPage with offset 0; a null nextGmailPage marks the final Gmail page.',
+  });
+}
+
 const thread = { threadId: mailRefFields.threadId.unwrap() };
 const message = { ...thread, messageId: mailRefFields.messageId };
 const output = { threadId: z.string(), subject: z.string() };
 
 export const mailboxTools = {
+  get_latest_inbox: {
+    description: 'List newest school Gmail inbox conversations first, default 5. Returns sender, subject, date, unread status, snippet and threadId. Continue with nextOffset, then nextGmailPage. Use read_email for contents.',
+    schema: inboxOptions, handler: inbox,
+  },
+  search_inbox: {
+    description: 'Search only school Gmail inbox conversations using Gmail search syntax. Returns compact previews newest first. Continue with nextOffset, then nextGmailPage. Use read_email for contents.',
+    schema: { ...inboxOptions, query: z.string().trim().min(1).refine((q) => !/[(){}]/.test(q), 'Grouping characters are not supported; use OR or separate calls.') }, handler: inbox,
+  },
   verify_sent_email: {
     description: 'Independently check Sent for a recipient, exact subject and time window. Never opens, drafts or sends mail. A match does not establish delivery. Use after an uncertain send.',
     schema: lookup, outputSchema: statusOutput,
