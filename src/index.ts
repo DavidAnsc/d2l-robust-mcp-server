@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { existsSync } from 'node:fs';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { httpConfig } from './config.js';
 import { startHttpServer } from './http.js';
@@ -17,6 +18,8 @@ Log in first with: d2l-mcp-auth`;
 async function main(argv: string[]) {
   if (argv.includes('--help') || argv.includes('-h')) return console.log(HELP);
   if (argv.includes('--version') || argv.includes('-v')) return console.log(VERSION);
+
+  if (existsSync('.env')) process.loadEnvFile?.('.env');
 
   if (argv.includes('--http') || process.env.D2L_TRANSPORT?.toLowerCase() === 'http') {
     // A remote client can't click through a login window on this machine.

@@ -252,6 +252,12 @@ export async function buildOverview(course: number, includeText: boolean): Promi
 
 const id = (what: string) => z.number().int().positive().describe(what);
 
+export async function courseQuizzes(course: number) {
+  const list = await tolerant(async () => (await client.getQuizzes(course)) as RawQuiz[]);
+  if (list.value) return list.value.map(marshalQuiz);
+  return { note: `The quiz list is ${list.error}; these are the quizzes found elsewhere in the course.`, ...(await quizzesFromElsewhere(course)) };
+}
+
 export const courseworkTools = {
   get_quizzes: {
     description:
@@ -260,10 +266,7 @@ export const courseworkTools = {
       `Use to answer: "When is the midterm?", "How long is quiz 3?", "How many attempts do I get?"`,
     schema: { orgUnitId: courseIdParam },
     handler: async ({ orgUnitId }: { orgUnitId?: number }): Promise<string> => {
-      const course = resolveCourseId(orgUnitId);
-      const list = await tolerant(async () => (await client.getQuizzes(course)) as RawQuiz[]);
-      if (list.value) return toJson(list.value.map(marshalQuiz));
-      return toJson({ note: `The quiz list is ${list.error}; these are the quizzes found elsewhere in the course.`, ...(await quizzesFromElsewhere(course)) });
+      return toJson(await courseQuizzes(resolveCourseId(orgUnitId)));
     },
   },
 

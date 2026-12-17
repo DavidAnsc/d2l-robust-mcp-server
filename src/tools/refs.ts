@@ -21,6 +21,7 @@ export const READ_SOURCES = [
   'overview_attachment',
   'url',
   'google_drive',
+  'gmail_attachment',
 ] as const;
 
 export type ReadSource = (typeof READ_SOURCES)[number];
@@ -33,7 +34,18 @@ export type ReadRef =
   | { source: 'announcement_attachment'; orgUnitId: number; announcementId: number; fileId: number }
   | { source: 'overview_attachment'; orgUnitId: number }
   | { source: 'url'; url: string }
-  | { source: 'google_drive'; url: string };
+  | { source: 'google_drive'; url: string }
+  | { source: 'gmail_attachment'; threadId: string; messageId: string; part: string };
+
+export const gmailAttachmentRef = (threadId: string, messageId: string, part: string): ReadRef => ({
+  source: 'gmail_attachment', threadId, messageId, part,
+});
+
+export const mailRefFields = {
+  threadId: z.string().regex(/^[a-f0-9]{10,32}$/i).optional(),
+  messageId: z.string().regex(/^[a-f0-9]{10,32}$/i).optional(),
+  part: z.string().regex(/^\d+(?:\.\d+)*$/).optional(),
+};
 
 export const topicRef = (orgUnitId: number, topicId: number): ReadRef => ({ source: 'topic', orgUnitId, topicId });
 
@@ -82,6 +94,7 @@ const id = z.number().int().positive();
 export const readRefSchema = z
   .object({
     source: z.enum(READ_SOURCES),
+    ...mailRefFields,
     orgUnitId: id.optional(),
     topicId: id.optional(),
     assignmentId: id.optional(),

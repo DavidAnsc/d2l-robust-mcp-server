@@ -188,6 +188,11 @@ function confirmUrl(html: string): string | null {
   return url.toString();
 }
 
+export async function resolveDriveLink(link: string): Promise<DriveRef> {
+  const ref = parseDriveUrl(link);
+  return ref.kind === 'unknown' ? withGoogle<DriveRef>((context) => resolve(context, ref)) : ref;
+}
+
 /**
  * Download a Google Drive file's contents: Docs as Word, Sheets as Excel, Slides as
  * PowerPoint (or each as PDF for pictures of pages), other files as they are. A folder
@@ -227,13 +232,43 @@ export interface FolderListing {
   title: string;
   url: string;
   entries: DriveEntry[];
+  warnings?: string[];
 }
 
-/** The files and subfolders in a Drive folder (one level). */
-export async function listDriveFolder(link: string): Promise<FolderListing> {
+/** Walk Drive folders breadth first, opening one level unless requested. */
+export async function listDriveFolder(link: string, depth = 1): Promise<FolderListing> {
   const ref = parseDriveUrl(link);
   if (ref.kind !== 'folder' && ref.kind !== 'unknown') throw new Error('That link is a file, not a folder: read it with read_file (source "google_drive").');
-  return withGoogle((context) => loadDriveFolder(context, ref.id));
+  return withGoogle<FolderListing>(async (context) => {
+    const root = await loadDriveFolder(context, ref.id);
+    if (root === SIGNED_OUT || depth <= 1) return root;
+    const seen = new Set([ref.id]);
+    const entries: DriveEntry[] = [];
+    const warnings: string[] = [];
+    const queue = [{ listing: root, level: 1 }];
+    let attempted = 1;
+    for (const { listing, level } of queue) {
+      for (const entry of listing.entries) {
+        if (seen.has(entry.id)) continue;
+        seen.add(entry.id);
+        entries.push({ ...entry, parent: listing.url });
+        if (entry.kind !== 'folder' || level >= depth) continue;
+        if (attempted >= 20) {
+          if (!warnings.includes('Stopped at 20 folders.')) warnings.push('Stopped at 20 folders.');
+          continue;
+        }
+        try {
+          attempted++;
+          const child = await loadDriveFolder(context, entry.id);
+          if (child === SIGNED_OUT) return SIGNED_OUT;
+          queue.push({ listing: child, level: level + 1 });
+        } catch (error) {
+          warnings.push(entry.title + ': ' + (error instanceof Error ? error.message : String(error)));
+        }
+      }
+    }
+    return { ...root, entries, warnings };
+  });
 }
 
 async function loadDriveFolder(context: BrowserContext, id: string): Promise<FolderListing | typeof SIGNED_OUT> {

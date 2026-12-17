@@ -20,6 +20,7 @@ export type ToolContent =
 export interface ToolDef {
   description: string;
   schema: ZodRawShape;
+  outputSchema?: ZodRawShape;
   // Each module types its own args; the SDK validates them against `schema` before the call.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   handler: (args: any) => Promise<string | ToolContent[]>;

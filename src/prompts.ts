@@ -16,7 +16,7 @@ import { loadFile } from './tools/read.js';
 import { RawAssignment } from './utils/marshal.js';
 
 const COURSE_HINT =
-  'If I named the course rather than giving its id, find it with get_active_courses (or get_my_courses) first.';
+  'Pass an active course name as course or its numeric ID as orgUnitId. Use get_my_courses for past terms.';
 
 function promptText(lines: string[]): { messages: Array<{ role: 'user'; content: { type: 'text'; text: string } }> } {
   return { messages: [{ role: 'user', content: { type: 'text', text: lines.join('\n') } }] };
@@ -36,12 +36,10 @@ export function registerPrompts(server: McpServer): void {
         '',
         'Gather what you need, using your judgement about what is relevant:',
         `- ${COURSE_HINT} Find the assignment with get_assignments if I didn't give its id.`,
-        '- get_assignment: instructions, rubric, weight, and the attached files (read them with read_files).',
-        '- find_related: content that links to or names it, and announcements about it. Read the items that look',
-        '  useful (handouts, templates, the lecture it builds on) with read_files; skip what clearly is not.',
+        '- Use get_assignment_context for instructions, rubric, weight, attachments, feedback and related materials.',
+        '- Follow nextOffset while hasMore. Read relevant attachments, templates and notes with read_files.',
         '- If the instructions leave something open, check announcements and discussions (find_related with',
         '  searchDiscussions=true, or search_course) before saying it is unclear.',
-        '- If I have already submitted, get_assignment_submissions shows my feedback.',
         '',
         'Then write the guide. Cover what to hand in, how and when (exact date, time and zone); the task in steps;',
         'how it is graded (every rubric criterion, what earns full marks, its weight); format rules; which course',
@@ -65,12 +63,12 @@ export function registerPrompts(server: McpServer): void {
         '',
         'Gather what you need, using your judgement:',
         `- ${COURSE_HINT}`,
-        '- Find the modules with get_course_content (or list_unit_items with moduleTitle), then list_unit_items',
-        '  for them. Module descriptions often state the learning outcomes: use them to decide what matters.',
+        '- Use get_study_context with unit or moduleIds. Follow nextOffset while hasMore.',
+        '  Module descriptions often state the learning outcomes: use them to decide what matters.',
         '- Read the substantive material with read_files in batches: lecture slides, notes, worksheets and their',
         '  solutions, practice tests. Skip administrative items. For slides whose meaning is in a diagram or an',
         '  equation, look at them with read_file asImages=true.',
-        `- Check what the test covers and its format: get_quizzes, get_course_overview, and search_course${test ? ` for "${test}"` : ''} or get_announcements with a query.`,
+        `- Check what the test covers and its format: the returned course quizzes, get_course_overview, and search_course${test ? ` for "${test}"` : ''} or get_announcements with a query.`,
         '',
         'Then write the guide: what the test covers and its format if known; for each unit the key ideas,',
         'definitions, every formula with what each symbol means, and a worked example of each method, in the',

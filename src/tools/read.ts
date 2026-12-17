@@ -8,7 +8,8 @@ import { cacheDir } from '../config.js';
 import { diskCacheGet, diskCachePut } from '../cache.js';
 import { mapLimit } from '../content-tree.js';
 import { SessionExpiredError } from '../session.js';
-import { driveRef, READ_SOURCES, ReadSource, readRefSchema } from './refs.js';
+import { mailAttachment } from '../mailbox.js';
+import { mailRefFields, driveRef, READ_SOURCES, ReadSource, readRefSchema } from './refs.js';
 import { fetchDriveFile } from '../google.js';
 import { findDriveLinks, isDriveUrl } from '../drive-url.js';
 import type { FetchPurpose } from '../drive-url.js';
@@ -19,6 +20,9 @@ const MAX_PICTURES = 10;
 
 export interface ReadArgs {
   source: ReadSource;
+  threadId?: string;
+  messageId?: string;
+  part?: string;
   orgUnitId?: number;
   topicId?: number;
   assignmentId?: number;
@@ -106,8 +110,9 @@ async function currentUserId(): Promise<number> {
   return myUserId;
 }
 
-async function download(args: ReadArgs, purpose: FetchPurpose = 'text'): Promise<DownloadedFile | string> {
+export async function download(args: ReadArgs, purpose: FetchPurpose = 'text'): Promise<DownloadedFile | string> {
   const { source } = args;
+  if (source === 'gmail_attachment') return mailAttachment(need(args.threadId, 'threadId', source), need(args.messageId, 'messageId', source), need(args.part, 'part', source));
   if (source === 'url') return fetchWithSession(need(args.url, 'url', source));
   if (source === 'google_drive') return fetchDriveFile(need(args.url, 'url', source), purpose);
 
@@ -274,6 +279,7 @@ export async function readFile(args: ReadArgs): Promise<ToolContent[]> {
 /** The cache key for args, without downloading anything (null if args are incomplete). */
 async function keyFor(args: ReadArgs): Promise<string | null> {
   try {
+    if (args.source === 'gmail_attachment') return null;
     if (args.source === 'url') return args.url ? `url:${args.url}` : null;
     if (args.source === 'google_drive') return args.url ? `gdrive:${args.url}` : null;
     const c = resolveCourseId(args.orgUnitId);
@@ -350,20 +356,11 @@ const id = (what: string) => z.number().int().positive().optional().describe(wha
 export const readTools = {
   read_file: {
     description:
-      `Read a file from Brightspace and return its contents: text from PDF, Word (.docx), PowerPoint (.pptx, with speaker notes), ` +
-      `Excel (.xlsx), HTML and plain-text/code files, or the image itself for PNG/JPEG/GIF/WebP. The file itself is never saved (only its extracted text, in the server's cache). ` +
-      `Pick "source" and pass the IDs other tools return:\n` +
-      `- topic: topicId (a lecture/reading file from get_course_content or get_course_module)\n` +
-      `- assignment_attachment: assignmentId + fileId (from get_assignment attachments)\n` +
-      `- submission_file: assignmentId + submissionId + fileId (what you submitted, from get_assignment_submissions)\n` +
-      `- feedback_file: assignmentId + fileId (from feedbackFiles in get_assignment_submissions; entityId/entityType only for group assignments)\n` +
-      `- announcement_attachment: announcementId + fileId (from get_announcements attachments)\n` +
-      `- overview_attachment: the course overview/syllabus file (see get_course_overview)\n` +
-      `- url: a /content/enforced/... path or https URL on the school's Brightspace host\n` +
-      `- google_drive: url of a Google Doc, Sheet, Slides, Drive file or folder (school Google account; signs in automatically)\n` +
-      `Long files come in parts: the reply says which offset to pass to continue. ` +
-      `Set asImages=true (with pages) to see slides or pages as pictures, which keeps diagrams and equations.`,
+      'Open one file by passing its "read" ref as the arguments. Returns extracted text or the original image. ' +
+      'For diagrams, equations or slide layout use asImages=true with pages. Continue long text with the returned offset. ' +
+      'Use read_files for batches or read_interactive for SCORM.',
     schema: {
+      ...mailRefFields,
       source: z.enum(READ_SOURCES).describe('Where the file comes from; decides which IDs are needed.'),
       orgUnitId: courseIdParam,
       topicId: id('For source "topic": the topic id.'),
@@ -393,11 +390,8 @@ export const readTools = {
 
   read_files: {
     description:
-      `Read several files in one call (up to 20): pass the "read" references that other tools list ` +
-      `(list_unit_items, get_course_content, get_assignment, find_related, search_course, get_announcements, ` +
-      `get_assignment_submissions). Each file comes under its own header. A file longer than its share ` +
-      `(maxCharsPerFile, default ${BATCH_PER_FILE}; ${BATCH_TOTAL} in total) is cut, and its header gives the exact read_file ` +
-      `call for the rest. Use it to read the files that matter in batches rather than one at a time.`,
+      'Read up to 20 files in order. Copy "read" refs from listings into files. Each header identifies its source and ' +
+      `gives a read_file call for any remaining text (default ${BATCH_PER_FILE} characters each, ${BATCH_TOTAL} total).`,
     schema: {
       files: z.array(readRefSchema).min(1).max(20).describe('File references to read, in the order you want them.'),
       maxCharsPerFile: z.number().int().min(2000).max(BATCH_TOTAL).optional().describe(`Most characters per file (default ${BATCH_PER_FILE}).`),

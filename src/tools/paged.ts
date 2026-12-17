@@ -60,3 +60,20 @@ export function docKey(tool: string, args: Record<string, unknown>): string {
   const { offset: _o, maxChars: _m, ...rest } = args;
   return `${tool}:${JSON.stringify(rest, Object.keys(rest).sort())}`;
 }
+
+/** Item offsets for structured lists are separate from Markdown character offsets. */
+export const pageMetadata = {
+  total: z.number(), returned: z.number(), hasMore: z.boolean(), nextOffset: z.number().nullable(),
+};
+
+export const listOptions = {
+  detail: z.enum(['summary', 'standard', 'full']).optional().describe('Summary omits long text. Standard is the default. Full includes extended context.'),
+  offset: z.number().int().nonnegative().optional().describe('Start at nextOffset from the previous result.'),
+  limit: z.number().int().min(1).max(100).optional().describe('Items per page, default 20.'),
+};
+export type ListOptions = z.infer<z.ZodObject<typeof listOptions>>;
+export function page<T>(rows: T[], { offset = 0, limit = 20 }: ListOptions, total = rows.length) {
+  const items = rows.slice(offset, offset + limit);
+  const end = offset + items.length;
+  return { items, total, returned: items.length, hasMore: end < total, nextOffset: end < total ? end : null };
+}

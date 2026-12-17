@@ -5,7 +5,7 @@ import { marshalCalendarEvents, RawCalendarEvent } from '../utils/marshal.js';
 
 export const calendarTools = {
   get_upcoming_due_dates: {
-    description: `Get calendar events and due dates for a course within a time range. Returns: event title, start/end date, associated entity (assignment, quiz, etc.), course name. By default returns events from 7 days ago to 30 days ahead. Use to answer: "What's due this week?", "When is the assignment due?", "What are my upcoming deadlines?", "What do I need to submit?"`,
+    description: `Check one course’s calendar for a date range. Returns events and linked deadlines from 7 days ago through 30 days ahead by default. Use get_dashboard for submission status across courses.`,
     schema: {
       orgUnitId: courseIdParam,
       daysBack: z.number().int().min(0).max(365).optional().describe('Number of days in the past to include (default: 7)'),

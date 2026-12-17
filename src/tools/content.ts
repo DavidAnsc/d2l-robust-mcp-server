@@ -31,7 +31,7 @@ function moduleTree(course: number, m: RawTocModule): Record<string, unknown> {
 
 export const contentTools = {
   get_course_content: {
-    description: `Get the complete course outline: every module (unit/week) and topic, with each topic's kind (file, page, link, video, assignment, quiz, discussion, external_tool, scorm…), URL and last-modified date. Returns ModuleIds (for list_unit_items) and, on readable topics, "read" refs for read_files. Use to answer: "What's in this course?", "Show me the syllabus structure", "What lectures are available?"`,
+    description: `Explore the full module tree with topic IDs, kinds and read refs. Use get_course_modules for a compact outline or list_unit_items for a flat list.`,
     schema: {
       orgUnitId: courseIdParam,
     },
@@ -55,7 +55,7 @@ export const contentTools = {
   },
 
   get_course_modules: {
-    description: `Get the top-level sections/modules of a course: ModuleId, title, description, and how many topics each holds (including sub-modules). Use for a quick overview of how the course is organized.`,
+    description: `Get a quick outline with top-level module IDs, descriptions and topic counts. Pass moduleId to get_study_context or get_course_module.`,
     schema: {
       orgUnitId: courseIdParam,
     },

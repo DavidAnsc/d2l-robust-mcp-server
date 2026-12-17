@@ -536,6 +536,7 @@ export async function findRelated(args: RelatedArgs) {
 
   return removeEmpty({
     assignment: { id: raw.Id, name: raw.Name },
+    contentNote: toc.error ? `Content: ${toc.error}.` : undefined,
     matchedBy: patterns.map((p) => p.source),
     content: [
       ...linked.map((f) => itemSummary(course, f, { why: 'the link to this assignment' })),
@@ -562,12 +563,8 @@ const unitSchema = {
 export const studyTools = {
   list_unit_items: {
     description:
-      `List everything in one or more course modules (a unit, week or topic, sub-modules included): each item's ` +
-      `title, kind (file, page, link, video, assignment, quiz, discussion, external_tool, scorm…), where it sits, ` +
-      `last change and description, plus each module's description (often the learning outcomes). Readable ` +
-      `items carry a "read" ref for read_files; the others say what they are. Choose modules with moduleId, ` +
-      `moduleIds or moduleTitle (e.g. "Week 7"); narrow with kinds or extensions. Use this to plan a study guide, ` +
-      `then read what matters.`,
+      'List one or more units as a flat list with module paths, descriptions, item kinds and read refs. ' +
+      'Choose moduleTitle, moduleId or moduleIds. Filter by kinds or extensions. Use read_files for selected items or get_study_context to include quizzes.',
     schema: unitSchema,
     handler: async (args: UnitArgs) => toJson(await listUnitItems(args)),
   },

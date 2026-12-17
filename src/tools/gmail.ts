@@ -7,6 +7,8 @@
  * from the read-only tools, and D2L_EMAIL=off leaves them out. `allowLocalFiles`: whether
  * attachments may be read from this machine's disk by path (off for remote HTTP clients).
  */
+import { download } from './read.js';
+import { readRefSchema, mailRefFields } from './refs.js';
 import { basename } from 'node:path';
 import { z } from 'zod';
 import { Contact, findContacts, MAX_CONTACTS, pickContact } from '../contacts.js';
@@ -16,7 +18,13 @@ import { fetchDriveFile } from '../google.js';
 import type { MailUploads } from './upload.js';
 import { GivenFile, givenFileSchema, loadGivenFiles, toJson, ToolDef } from './common.js';
 
-type EmailAttachment = GivenFile & { driveUrl?: string; uploadId?: string };
+type EmailAttachment = GivenFile & { read?: z.infer<typeof readRefSchema>; driveUrl?: string; uploadId?: string };
+
+export class RecipientError extends Error {
+  constructor(message: string, readonly candidates: Contact[]) {
+    super(message);
+  }
+}
 
 interface EmailArgs {
   to: string | string[];
@@ -57,8 +65,8 @@ async function fillAddresses(args: EmailArgs): Promise<{ to: string[]; cc: strin
         filled[name] = describeContact(one);
         return;
       }
-      if (!contacts.length) throw new Error(`No contact matches "${name}". Give the email address, or try find_contacts with another spelling.`);
-      throw new Error(`"${name}" matches more than one contact: ${contacts.map(describeContact).join(', ')}. Give the address of the one meant.`);
+      if (!contacts.length) throw new RecipientError(`No contact matches "${name}". Give the email address, or try find_contacts with another spelling.`, contacts);
+      throw new RecipientError(`"${name}" matches more than one contact: ${contacts.map(describeContact).join(', ')}. Give the address of the one meant.`, contacts);
     });
   }
   const fill = (list: string[]) => list.map((r) => (r.includes('@') ? r : filled[byKey.get(r.toLowerCase())!]));
@@ -79,6 +87,7 @@ function emailSchema(allowLocalFiles: boolean, uploads?: MailUploads) {
     attachments: z
       .array(attachment.extend({
         ...(uploads ? { uploadId: z.string().min(1).optional().describe('Use alone after prepare_email_upload and successful PUT. Preferred for local files.') } : {}),
+        read: readRefSchema.optional().describe('Copy a D2L, Drive or Gmail attachment read ref here. Use alone.'),
         driveUrl: z.string().trim().min(1).optional().describe('File URL or ID from search_drive or list_drive_folder. Docs, Sheets and Slides export as PDF. Other files keep their format.'),
       }))
       .max(10)
@@ -106,6 +115,7 @@ function prepareClientUploads(attachments: EmailAttachment[], uploads: MailUploa
   if (!pending.length) return undefined;
   return {
     result: 'upload_required',
+    status: 'upload_required',
     sent: false,
     drafted: false,
     pending,
@@ -120,6 +130,14 @@ async function loadEmailAttachments(
 ): Promise<MailAttachment[]> {
   const files: MailAttachment[] = [];
   for (const attachment of attachments) {
+    if (attachment.read) {
+      const file = await download(attachment.read, 'pictures');
+      if (typeof file === 'string' || !file.data.length || !file.filename || /^text\/html/i.test(file.contentType)) {
+        throw new Error('The read reference did not resolve to a downloadable attachment.');
+      }
+      files.push({ filename: file.filename, data: file.data });
+      continue;
+    }
     if (uploads && !allowLocalFiles && attachment.path?.startsWith('upload:') && attachment.contentBase64 === undefined && attachment.driveUrl === undefined && attachment.uploadId === undefined) {
       files.push(uploads.get(attachment.path.slice('upload:'.length)));
       continue;
@@ -149,17 +167,26 @@ async function loadEmailAttachments(
   return files;
 }
 
-function emailHandler(action: MailAction, allowLocalFiles: boolean, uploads?: MailUploads) {
+function emailHandler(action: MailAction, allowLocalFiles: boolean, uploads?: MailUploads, reply?: { threadId: string; messageId: string }) {
   return async (args: EmailArgs): Promise<string> => {
     const attachments = args.attachments ?? [];
+    if (attachments.some((a) => a.read && Object.keys(a).length !== 1)) throw new Error('Use read alone for an attachment.');
     if (uploads && !allowLocalFiles) {
       const uploadRequest = prepareClientUploads(attachments, uploads);
       if (uploadRequest) return toJson(uploadRequest);
     }
-    const files = await loadEmailAttachments(attachments, allowLocalFiles, uploads);
     const { filled, ...recipients } = await fillAddresses(args);
+    const files = await loadEmailAttachments(attachments, allowLocalFiles, uploads);
     const message = mailMessage({ ...args, ...recipients });
-    const result = await composeEmail(message, files, action);
+    if (reply && (message.to.length !== 1 || message.cc.length || message.bcc.length)) throw new Error('Reply to one sender only.');
+    const after = new Date().toISOString();
+    const lookup = { to: message.to, subject: message.subject, after, ...(reply && { threadId: reply.threadId }) };
+    const result = await (reply ? composeEmail(message, files, action, reply) : composeEmail(message, files, action)).catch((error: unknown) => {
+      if (action === 'send' && error instanceof Error) {
+        error.message += ' Do not resend automatically. Check verify_sent_email with ' + JSON.stringify(lookup);
+      }
+      throw error;
+    });
     const attached = files.filter((f) => !result.driveLinks?.includes(f.filename)).map((f) => `${f.filename} (${(f.data.length / 1024).toFixed(1)} KB)`);
     const summary = {
       ...describeMessage(message),
@@ -170,28 +197,53 @@ function emailHandler(action: MailAction, allowLocalFiles: boolean, uploads?: Ma
     if (action === 'draft') {
       return toJson({
         result: 'drafted',
+        status: result.found ? 'drafted' : 'unverified',
+        verify: { tool: 'get_email_status', arguments: { ...lookup, folder: 'drafts' } },
         ...summary,
         inDrafts: result.found,
         gmail: result.url,
-        next: 'The draft is in Gmail\'s Drafts for the user to review and send. Call send_email only if they ask you to send it.',
+        next: result.found ? 'Review the draft in Gmail before sending.' : 'Check get_email_status before creating another draft.',
       });
     }
     return toJson({
       result: 'sent',
+      status: result.found ? 'sent' : 'unverified',
+      verify: { tool: 'verify_sent_email', arguments: lookup },
       ...summary,
       inSent: result.found,
       gmail: result.url,
       ...(result.found
         ? {}
-        : { note: 'Gmail took the message, but it did not show in Sent yet. Ask the user to check Sent before sending it again.' }),
+        : { note: 'Gmail took the message, but it did not show in Sent yet. Use verify_sent_email to check Sent before sending it again.' }),
     });
   };
 }
 
 /** The email tools, keyed by MCP name. */
-export function emailTools(allowLocalFiles: boolean, uploads?: MailUploads): Record<'find_contacts' | 'draft_email' | 'send_email', ToolDef> {
+export function emailTools(allowLocalFiles: boolean, uploads?: MailUploads): Record<'find_contacts' | 'draft_email' | 'send_email' | 'reply_email', ToolDef> {
+  const outputSchema = {
+    result: z.enum(['drafted', 'sent', 'upload_required']),
+    status: z.enum(['sent', 'drafted', 'unverified', 'upload_required']).optional(),
+    verify: z.object({ tool: z.string(), arguments: z.record(z.unknown()) }).optional(),
+    inSent: z.boolean().optional(), inDrafts: z.boolean().optional(),
+    gmail: z.string().optional(), pending: z.array(z.record(z.unknown())).optional(), next: z.string().optional(),
+  };
+  const replySchema = {
+    threadId: mailRefFields.threadId.unwrap(), messageId: mailRefFields.messageId.unwrap(),
+    to: z.string().email().describe('Exact sender address from read_email.'),
+    subject: z.string().min(1).describe('Original thread subject, unchanged.'),
+    body: z.string().trim().min(1),
+    action: z.enum(['draft', 'send']).optional().describe('Defaults to draft. Only send after explicit confirmation.'),
+  };
   return {
+    reply_email: {
+      description: 'Reply in the original conversation to its latest sender only. Copy threadId, messageId, sender and subject from read_email. Defaults to a draft. Confirm the recipient and text before sending.',
+      schema: replySchema, outputSchema,
+      handler: async ({ action, threadId, messageId, ...args }: z.infer<z.ZodObject<typeof replySchema>>) =>
+        emailHandler(action ?? 'draft', allowLocalFiles, uploads, { threadId, messageId })(args),
+    },
     find_contacts: {
+      outputSchema: { query: z.string(), contacts: z.array(z.record(z.unknown())), note: z.string().optional() },
       description:
         `Look up email addresses in the user's school Gmail: their contacts and the school directory, the same ` +
         `suggestions Gmail's To box shows. Give a name or part of one (e.g. "Miller"). Returns each person's name ` +
@@ -214,6 +266,7 @@ export function emailTools(allowLocalFiles: boolean, uploads?: MailUploads): Rec
         `Write an email in the user's school Gmail and save it in Drafts without sending it, so they can review it ` +
         `(e.g. a message to a teacher about an assignment). Up to ${MAX_RECIPIENTS} recipients and 10 attachments. ` +
         `Returns whether Gmail shows it in Drafts. Prefer this over send_email unless the user asked to send.`,
+      outputSchema,
       schema: emailSchema(allowLocalFiles, uploads),
       handler: emailHandler('draft', allowLocalFiles, uploads),
     },
@@ -225,6 +278,7 @@ export function emailTools(allowLocalFiles: boolean, uploads?: MailUploads): Rec
         `A recipient given by name is filled in from contacts: look it up with find_contacts first and show the ` +
         `user the address. To let them review first, use draft_email. Returns whether the message shows in Sent; if it doesn't, ` +
         `don't send again without asking.`,
+      outputSchema,
       schema: emailSchema(allowLocalFiles, uploads),
       handler: emailHandler('send', allowLocalFiles, uploads),
     },

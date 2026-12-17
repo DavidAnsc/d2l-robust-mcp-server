@@ -53,7 +53,7 @@ describe('createServer', () => {
     const c = await connected();
     const names = (await c.listTools()).tools.map((t) => t.name);
     expect(names).toContain('download_file');
-    expect(names).toHaveLength(36);
+    expect(names).toHaveLength(49);
   });
 
   it('offers the email tools unless D2L_EMAIL=off', async () => {
@@ -65,6 +65,9 @@ describe('createServer', () => {
       expect(names).not.toContain('send_email');
       expect(names).not.toContain('draft_email');
       expect(names).not.toContain('find_contacts');
+      for (const name of ['verify_sent_email', 'get_email_status', 'search_emails', 'list_drafts', 'read_email', 'get_email_thread', 'reply_email']) {
+        expect(names).not.toContain(name);
+      }
     } finally {
       delete process.env.D2L_EMAIL;
     }

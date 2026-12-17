@@ -18,9 +18,45 @@ import { MIME_BY_EXTENSION } from './files.js';
 import { isDriveUrl } from '../drive-url.js';
 import { assignmentAttachmentRef, driveRef, feedbackFileRef, submissionFileRef } from './refs.js';
 
+export async function assignmentDetails(course: number, assignmentId: number) {
+  const folder = await client.getDropboxFolder(course, assignmentId) as RawAssignment;
+  const a = marshalAssignment(folder);
+  const [rubrics, grades, categories] = await Promise.all([
+    a.rubrics ? skipped<RawRubric[]>() : tolerant(async () => (await client.getRubrics(course, 'Dropbox', assignmentId)) as RawRubric[]),
+    folder.GradeItemId ? tolerant(async () => (await client.getGradeObjects(course)) as RawGradeObject[]) : skipped<RawGradeObject[]>(),
+    folder.GradeItemId ? tolerant(async () => (await client.getGradeCategories(course)) as RawGradeCategory[]) : skipped<RawGradeCategory[]>(),
+  ]);
+  const g = grades.value?.find((x) => x.Id === folder.GradeItemId);
+  const cat = g && categories.value?.find((c) => c.Id === g.CategoryId);
+  return {
+    ...a,
+    rubrics: a.rubrics ?? (rubrics.value?.length ? rubrics.value.map(marshalRubric) : undefined),
+    rubricNote: !a.rubrics && !rubrics.value?.length ? `No rubric found${rubrics.error ? ` (${rubrics.error})` : ''}.` : undefined,
+    gradeItem: g ? { name: g.Name, maxPoints: g.MaxPoints ?? null, weight: g.Weight || null, category: cat ? { name: cat.Name, weight: cat.Weight || null } : null } : undefined,
+    attachments: a.attachments?.map((f) => ({ ...f, read: assignmentAttachmentRef(course, assignmentId, f.fileId!) })),
+    links: a.links?.map((l) => (isDriveUrl(l.url) ? { ...l, read: driveRef(l.url) } : l)),
+  };
+}
+
+export async function submissionDetails(course: number, assignmentId: number) {
+  const submissions = await client.getDropboxSubmissions(course, assignmentId) as RawSubmission[];
+  const withRefs = marshalSubmissions(submissions).map((s) => {
+    const fileRef = (submissionId: number | undefined) => (f: { fileId?: number }) =>
+      submissionId && f.fileId ? { ...f, read: submissionFileRef(course, assignmentId, submissionId, f.fileId) } : f;
+    const group = s.entityType === 'group' ? { entityType: 'group' as const, entityId: s.entityId } : undefined;
+    return {
+      ...s,
+      files: s.files.map(fileRef(s.submissionId)),
+      feedbackFiles: s.feedbackFiles?.map((f) => ({ ...f, read: feedbackFileRef(course, assignmentId, f.fileId!, group) })),
+      earlierAttempts: s.earlierAttempts?.map((x) => ({ ...x, files: x.files.map(fileRef(x.submissionId)) })),
+    };
+  });
+  return withRefs;
+}
+
 export const assignmentTools = {
   get_assignments: {
-    description: `List a course's assignments with due dates, points, instructions and ids. Filter with status ("upcoming", "past" or "all", default all) and dueWithinDays. Use get_assignment for one assignment's rubric, weight and files. Use to answer: "What assignments do I have?", "What's due this week?"`,
+    description: `Find assignment IDs by status or due date in one course. Returns deadlines, points and instructions. Use get_assignment_context for a guide or get_assignment for just the details.`,
     schema: {
       orgUnitId: courseIdParam,
       status: z.enum(['upcoming', 'past', 'all']).optional().describe('upcoming: due date in the future or none; past: due date gone by.'),
@@ -44,24 +80,7 @@ export const assignmentTools = {
       assignmentId: z.number().int().positive().describe('The assignment Id from get_assignments. Example: 37812'),
     },
     handler: async ({ orgUnitId, assignmentId }: { orgUnitId?: number; assignmentId: number }): Promise<string> => {
-      const course = resolveCourseId(orgUnitId);
-      const folder = await client.getDropboxFolder(course, assignmentId) as RawAssignment;
-      const a = marshalAssignment(folder);
-      const [rubrics, grades, categories] = await Promise.all([
-        a.rubrics ? skipped<RawRubric[]>() : tolerant(async () => (await client.getRubrics(course, 'Dropbox', assignmentId)) as RawRubric[]),
-        folder.GradeItemId ? tolerant(async () => (await client.getGradeObjects(course)) as RawGradeObject[]) : skipped<RawGradeObject[]>(),
-        folder.GradeItemId ? tolerant(async () => (await client.getGradeCategories(course)) as RawGradeCategory[]) : skipped<RawGradeCategory[]>(),
-      ]);
-      const g = grades.value?.find((x) => x.Id === folder.GradeItemId);
-      const cat = g && categories.value?.find((c) => c.Id === g.CategoryId);
-      return toJson({
-        ...a,
-        rubrics: a.rubrics ?? (rubrics.value?.length ? rubrics.value.map(marshalRubric) : undefined),
-        rubricNote: !a.rubrics && !rubrics.value?.length ? `No rubric found${rubrics.error ? ` (${rubrics.error})` : ''}.` : undefined,
-        gradeItem: g ? { name: g.Name, maxPoints: g.MaxPoints ?? null, weight: g.Weight || null, category: cat ? { name: cat.Name, weight: cat.Weight || null } : null } : undefined,
-        attachments: a.attachments?.map((f) => ({ ...f, read: assignmentAttachmentRef(course, assignmentId, f.fileId!) })),
-        links: a.links?.map((l) => (isDriveUrl(l.url) ? { ...l, read: driveRef(l.url) } : l)),
-      });
+      return toJson(await assignmentDetails(resolveCourseId(orgUnitId), assignmentId));
     },
   },
 
@@ -72,20 +91,7 @@ export const assignmentTools = {
       assignmentId: z.number().int().positive().describe('The assignment Id from get_assignments. Example: 37812'),
     },
     handler: async ({ orgUnitId, assignmentId }: { orgUnitId?: number; assignmentId: number }): Promise<string> => {
-      const course = resolveCourseId(orgUnitId);
-      const submissions = await client.getDropboxSubmissions(course, assignmentId) as RawSubmission[];
-      const withRefs = marshalSubmissions(submissions).map((s) => {
-        const fileRef = (submissionId: number | undefined) => (f: { fileId?: number }) =>
-          submissionId && f.fileId ? { ...f, read: submissionFileRef(course, assignmentId, submissionId, f.fileId) } : f;
-        const group = s.entityType === 'group' ? { entityType: 'group' as const, entityId: s.entityId } : undefined;
-        return {
-          ...s,
-          files: s.files.map(fileRef(s.submissionId)),
-          feedbackFiles: s.feedbackFiles?.map((f) => ({ ...f, read: feedbackFileRef(course, assignmentId, f.fileId!, group) })),
-          earlierAttempts: s.earlierAttempts?.map((x) => ({ ...x, files: x.files.map(fileRef(x.submissionId)) })),
-        };
-      });
-      return toJson(withRefs);
+      return toJson(await submissionDetails(resolveCourseId(orgUnitId), assignmentId));
     },
   },
 } satisfies ToolSet;
@@ -98,7 +104,7 @@ export function submitTool(allowLocalFiles: boolean) {
   return {
     description: `Submit (hand in) files to an assignment as the user, with an optional comment. This really submits on the school's site and can't be undone, so only call it when the user has asked to submit, and confirm the assignment and files with them first. ${allowLocalFiles ? 'Give each file as a local path, or as filename + contentBase64.' : 'Give each file as filename + contentBase64 (local paths are off on this server).'} Check get_assignment for allowed file types; get_assignment_submissions afterwards shows the submission.`,
     schema: {
-      orgUnitId: courseIdParam,
+      orgUnitId: z.number().int().positive().describe('Explicit course ID from resolve_course or get_active_courses.'),
       assignmentId: z.number().int().positive().describe('The assignment Id from get_assignments. Example: 37812'),
       files: z.array(givenFileSchema('submit')).min(1).describe('The files to submit.'),
       comment: z.string().optional().describe('Optional comment to go with the submission.'),

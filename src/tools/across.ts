@@ -117,7 +117,7 @@ export function parseSince(since: string | undefined, now = Date.now()): Date {
   return d;
 }
 
-async function courseNews(course: number, name: string, since: Date, now: number): Promise<string> {
+export async function recentActivity(course: number, since: Date, now: number) {
   const after = (iso?: string | null) => !!iso && new Date(iso).getTime() >= since.getTime();
   const [news, toc, grades, cal, updates] = await Promise.all([
     tolerant(async () => (await client.getNews(course)) as RawAnnouncement[]),
@@ -127,21 +127,32 @@ async function courseNews(course: number, name: string, since: Date, now: number
     tolerant(async () => (await client.getMyUpdates(course)) as Record<string, unknown>),
   ]);
 
+  return {
+    newNews: news.value?.filter((n) => after(n.CreatedDate) || after(n.StartDate)),
+    changed: toc.value && walkToc(toc.value).filter((f) => after(f.topic.LastModifiedDate)),
+    newGrades: grades.value?.filter((g) => after(g.LastModified)),
+    due: cal.value && marshalCalendarEvents(cal.value),
+    counts: Object.entries(updates.value ?? {}).filter(([, v]) => typeof v === 'number' && v > 0),
+    warnings: Object.entries({ announcements: news, content: toc, grades, calendar: cal, updates })
+      .flatMap(([area, result]) => result.error ? [area + ': ' + result.error] : []),
+  };
+}
+
+async function courseNews(course: number, name: string, since: Date, now: number): Promise<string> {
+  const { newNews = [], changed = [], newGrades = [], due = [], counts, warnings } = await recentActivity(course, since, now);
   const out: string[] = [`## ${name} (course ${course})`, ''];
-  const newNews = (news.value ?? []).filter((n) => after(n.CreatedDate) || after(n.StartDate));
+  out.push(...warnings);
   if (newNews.length) {
     out.push('**Announcements**', '');
     for (const n of newNews) out.push(`- ${n.Title} (${formatDate(n.CreatedDate)}, id ${n.Id}): ${richText(n.Body).slice(0, 400)}`);
     out.push('');
   }
-  const changed = walkToc(toc.value ?? []).filter((f) => after(f.topic.LastModifiedDate));
   if (changed.length) {
     out.push('**New or changed content**', '');
     for (const f of changed.slice(0, 30)) out.push(`- [${f.kind}] ${f.path.join(' > ')} > ${f.topic.Title} (topicId ${f.topic.TopicId}, ${formatRelativeDate(f.topic.LastModifiedDate)})`);
     if (changed.length > 30) out.push(`- …and ${changed.length - 30} more`);
     out.push('');
   }
-  const newGrades = (grades.value ?? []).filter((g) => after(g.LastModified));
   if (newGrades.length) {
     out.push('**Grades released or changed**', '');
     for (const g of newGrades) {
@@ -151,13 +162,11 @@ async function courseNews(course: number, name: string, since: Date, now: number
     }
     out.push('');
   }
-  const due = cal.value ? marshalCalendarEvents(cal.value) : [];
   if (due.length) {
     out.push('**Due in the next 14 days**', '');
     for (const e of due) out.push(`- ${e.title} — ${e.dueDate} (${e.dueDateRelative})${e.type ? ` [${e.type}]` : ''}`);
     out.push('');
   }
-  const counts = Object.entries(updates.value ?? {}).filter(([, v]) => typeof v === 'number' && v > 0);
   if (counts.length) out.push(`**Unread in Brightspace:** ${counts.map(([k, v]) => `${k.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()}: ${v}`).join(', ')}`, '');
   if (out.length === 2) out.push('_Nothing new._', '');
   return out.join('\n');
@@ -224,14 +233,14 @@ interface SearchArgs {
   maxChars?: number;
 }
 
-async function buildSearch(args: SearchArgs): Promise<string> {
+export async function searchHits(args: SearchArgs, width = 240) {
   const course = resolveCourseId(args.orgUnitId);
   const terms = queryTerms(args.query);
   if (!terms.length) throw new Error('query is empty.');
   const hits: Hit[] = [];
   const consider = (where: string, ids: Record<string, unknown>, text: string) => {
     const s = scoreText(text, terms);
-    if (s) hits.push({ where, ids, score: s.score, snippet: snippet(text, s.at) });
+    if (s) hits.push({ where, ids, score: s.score, snippet: snippet(text, s.at, width) });
   };
   const topicIds = (f: FlatTopic) => ({ topicId: f.topic.TopicId, ...(READABLE_KINDS.has(f.kind) ? { read: topicReadRef(course, f.topic) } : {}) });
 
@@ -268,6 +277,17 @@ async function buildSearch(args: SearchArgs): Promise<string> {
   }
 
   hits.sort((a, b) => b.score - a.score);
+  const warnings = Object.entries({ content: toc, assignments, announcements: news, quizzes })
+    .flatMap(([area, result]) => result.error ? [area + ': ' + result.error] : []);
+  if (args.includeFiles) {
+    const missed = topics.filter((f) => READABLE_KINDS.has(f.kind)).length - filesRead;
+    if (missed) warnings.push(missed + ' files could not be searched.');
+  }
+  return { course, hits, filesRead, warnings };
+}
+
+async function buildSearch(args: SearchArgs): Promise<string> {
+  const { course, hits, filesRead, warnings } = await searchHits(args);
   const max = args.maxResults ?? 30;
   const out = [`# Search "${args.query}" in course ${course}`, ''];
   out.push(
@@ -275,6 +295,7 @@ async function buildSearch(args: SearchArgs): Promise<string> {
       (args.includeFiles ? `, and the text of ${filesRead} files.` : '. Set includeFiles=true to search inside slides, PDFs and documents too (slower the first time).'),
     ''
   );
+  out.push(...warnings);
   for (const h of hits.slice(0, max)) out.push(`- **${h.where}** ${JSON.stringify(h.ids)}`, `  ${h.snippet}`);
   return out.join('\n') + '\n';
 }

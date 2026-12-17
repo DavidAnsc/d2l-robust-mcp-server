@@ -120,3 +120,22 @@ export function describeMessage(message: MailMessage): Record<string, unknown> {
     subject: message.subject,
   };
 }
+
+/** Only navigate to Gmail routes, even when the query contains a URL or a hash. */
+export function mailboxUrl(route: { query: string } | { threadId: string }, account?: string): string {
+  const url = new URL('/mail/', GMAIL_ORIGIN);
+  if (account) url.searchParams.set('authuser', account);
+  if ('query' in route) url.hash = 'search/' + encodeURIComponent(route.query);
+  else {
+    if (!/^[a-f0-9]{10,32}$/i.test(route.threadId)) throw new Error('Use a threadId returned by search_emails.');
+    url.hash = 'all/' + route.threadId;
+  }
+  return url.toString();
+}
+
+export function mailLookup(to: string[], subject: string, after: string, folder: 'sent' | 'drafts'): string {
+  const addresses = parseAddresses(to, 'to');
+  const phrase = subject.replace(/["\r\n\\]/g, ' ').trim();
+  if (!addresses.length || !phrase || !Number.isFinite(Date.parse(after))) throw new Error('Give a recipient, subject and valid start time.');
+  return [`in:${folder}`, ...addresses.map((email) => 'to:' + email), `subject:"${phrase}"`, 'after:' + Math.floor(Date.parse(after) / 1000)].join(' ');
+}

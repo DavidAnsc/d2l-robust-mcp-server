@@ -4,7 +4,7 @@ import { marshalGrades, RawGrade } from '../utils/marshal.js';
 
 export const gradeTools = {
   get_my_grades: {
-    description: `Get your grades for a course. Returns all grade items with your scores, including: grade item name, points earned, points possible, percentage (DisplayedGrade), and any feedback comments. Use to answer: "What are my grades?", "What's my score on the quiz?", "How did I do on the assignment?", "What grade did I get?"`,
+    description: `Check scores and feedback for individual grade items. Use get_grade_breakdown for category weights and the released final grade.`,
     schema: {
       orgUnitId: courseIdParam,
     },

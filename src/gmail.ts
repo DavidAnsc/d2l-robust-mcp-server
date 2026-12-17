@@ -18,7 +18,8 @@ import { sel, type Browser as BrowserContext, type BrowserPage, type Selector } 
 import { accessRequest, checkAccess } from './gmail-access.js';
 import { googleEmail } from './config.js';
 import { onSignInPage, SIGNED_OUT, withGoogle } from './google.js';
-import { composeUrl, GMAIL_ORIGIN, isGmailPage, MailMessage, searchUrl } from './mail-message.js';
+import { openThread } from './mailbox.js';
+import { mailLookup, mailboxUrl, composeUrl, GMAIL_ORIGIN, isGmailPage, MailMessage, searchUrl } from './mail-message.js';
 
 export type MailAction = 'draft' | 'send';
 
@@ -61,12 +62,50 @@ const DIALOG = sel('[role="alertdialog"]');
 /** The Save request Gmail's page makes for drafts and sends. */
 const SAVE_REQUEST = /^https:\/\/mail\.google\.com\/sync\/u\/\d+\/i\/s\b/;
 
+export interface ReplyTarget {
+  threadId: string;
+  messageId: string;
+}
+
+async function checkReply(page: BrowserPage, to: string): Promise<void> {
+  const ok = await page.evaluate<boolean>(`
+    const editors = [...document.querySelectorAll('[g_editable=true][contenteditable=true]')].filter(e => e.getClientRects().length);
+    if (editors.length !== 1) return false;
+    if (editors[0].closest('.a3s')) return false;
+    const form = editors[0].closest('.M9, .ip, form');
+    if (!form) return false;
+    const fields = [...form.querySelectorAll('input[name=to], input[name=cc], input[name=bcc]')].filter(e => e.value);
+    if (fields.length !== 1 || fields[0].name !== 'to') return false;
+    const value = fields[0].value.trim().toLowerCase();
+    return (value === arguments[0] || value.endsWith('<' + arguments[0] + '>')) && !/[,;]/.test(value);`, to.toLowerCase());
+  if (!ok) throw new Error('Could not confirm the sole reply recipient. Review the thread in Gmail. Nothing was sent.');
+}
+
+async function beginReply(page: BrowserPage, target: ReplyTarget, message: MailMessage) {
+  const thread = await openThread(page, target.threadId);
+  if (thread === SIGNED_OUT) throw new Error('Gmail signed out before replying.');
+  const last = thread.messages.at(-1);
+  if (!last || last.messageId !== target.messageId || last.from.toLowerCase() !== message.to[0].toLowerCase() || thread.subject !== message.subject) {
+    throw new Error('The latest message, sender or subject changed. Read the thread again before replying.');
+  }
+  const clicked = await page.evaluate<boolean>(`
+    if ([...document.querySelectorAll('[g_editable=true]')].some(e => e.getClientRects().length)) return false;
+    const last = [...document.querySelectorAll('[data-legacy-message-id]')].find(el => el.getAttribute('data-legacy-message-id') === arguments[0]);
+    const button = last?.closest('.adn')?.querySelector('.aaq[role=button], [role=button][aria-label="Reply"]');
+    if (!button || button.closest('.a3s') || !button.getClientRects().length) return false;
+    button.click();
+    return true;`, target.messageId);
+  if (!clicked) throw new Error('No unique reply editor available. Check for existing drafts in Gmail.');
+  for (let i = 0; i < 20 && !(await page.isVisible(BODY)); i++) await page.wait(250);
+  await checkReply(page, message.to[0]);
+}
+
 /**
  * Open Gmail's compose window for `message`, attach `attachments`, then save it as a draft or
  * send it. Throws, before anything is sent, if Gmail doesn't take the recipients, the body or
  * a file, or shows a dialog instead of sending.
  */
-export async function composeEmail(message: MailMessage, attachments: MailAttachment[], action: MailAction): Promise<MailResult> {
+export async function composeEmail(message: MailMessage, attachments: MailAttachment[], action: MailAction, reply?: ReplyTarget): Promise<MailResult> {
   const account = googleEmail();
   const dir = attachments.length ? mkdtempSync(join(tmpdir(), 'd2l-mail-')) : null;
   try {
@@ -81,16 +120,20 @@ export async function composeEmail(message: MailMessage, attachments: MailAttach
     return await withGoogle<MailResult>(async (context) => {
       await context.useNormalUserAgent();
       const page = await context.newPage();
-      await page.goto(composeUrl(message, account));
+      await page.goto(reply ? mailboxUrl(reply, account) : composeUrl(message, account));
       if (onSignInPage(await page.url())) return SIGNED_OUT;
-      await waitForCompose(page);
-      await checkRecipients(page, message);
+      if (reply) await beginReply(page, reply, message);
+      else {
+        await waitForCompose(page);
+        await checkRecipients(page, message);
+      }
       if (paths.length) await attach(page, paths);
       await context.networkEvents(); // from here on: requests made because of the body and the send
       const driveLinks = await typeBody(page, message.body, paths.map((path) => basename(path)));
+      if (reply) await checkReply(page, message.to[0]);
       const result = action === 'draft'
         ? await finishDraft(context, page, message, account)
-        : await finishSend(context, page, message, driveLinks, account);
+        : await finishSend(context, page, message, driveLinks, account, !!reply);
       return driveLinks.length ? { ...result, driveLinks } : result;
     });
   } finally {
@@ -203,10 +246,21 @@ async function finishDraft(context: BrowserContext, page: BrowserPage, message: 
   return { action: 'draft', confirmed: saved, found, url: `${GMAIL_ORIGIN}/mail/#drafts` };
 }
 
-async function finishSend(context: BrowserContext, page: BrowserPage, message: MailMessage, driveLinks: string[], account?: string): Promise<MailResult> {
+async function finishSend(context: BrowserContext, page: BrowserPage, message: MailMessage, driveLinks: string[], account?: string, reply = false): Promise<MailResult> {
   const seen = { started: new Set<string>(), ok: new Set<string>(), done: new Set<string>() };
+  const after = new Date().toISOString();
   const request = driveLinks.length ? await accessRequest(page, message, driveLinks) : null;
-  if (await page.isVisible(SEND)) await page.click(SEND);
+  if (reply) {
+    await checkReply(page, message.to[0]);
+    const sent = await page.evaluate<boolean>(`
+      const editor = [...document.querySelectorAll('[g_editable=true][contenteditable=true]')].find(e => e.getClientRects().length);
+      const form = editor?.closest('.M9, .ip, form');
+      const buttons = [...(form?.querySelectorAll('[role=button].aoO') ?? [])].filter(e => e.getClientRects().length && !e.closest('.a3s'));
+      if (buttons.length !== 1) return false;
+      buttons[0].click();
+      return true;`);
+    if (!sent) throw new Error('Could not isolate the reply Send button. Check Drafts.');
+  } else if (await page.isVisible(SEND)) await page.click(SEND);
   else await page.press(BODY, ['Control', 'Enter']);
 
   // Usually the compose window closes, or Gmail shows its "Undo" toast, once it takes the
@@ -232,7 +286,7 @@ async function finishSend(context: BrowserContext, page: BrowserPage, message: M
     }
     const dialog = await dialogText(page);
     if (dialog) throw new Error(`${conversion}Gmail did not send the message: ${dialog}. It was left unsent (Gmail may keep it in Drafts).`);
-    if ((await page.isVisible(UNDO)) || (!driveLinks.length && !(await page.isVisible(SUBJECT)))) {
+    if ((await page.isVisible(UNDO)) || (!driveLinks.length && !(await page.isVisible(reply ? BODY : SUBJECT)))) {
       taken = true;
       break;
     }
@@ -250,7 +304,7 @@ async function finishSend(context: BrowserContext, page: BrowserPage, message: M
     if (!undoShowing && !pending && Date.now() - closedAt >= MIN_AFTER_SEND_MS) break;
   }
 
-  const found = await findMessage(page, message, 'sent', account);
+  const found = await findMessage(page, message, 'sent', account, after);
   if (!found && (!taken || driveLinks.length)) {
     const draft = await findMessage(page, message, 'drafts', account);
     const status = draft ? 'A matching draft exists.' : 'Check Sent and Drafts before retrying.';
@@ -265,9 +319,10 @@ async function finishSend(context: BrowserContext, page: BrowserPage, message: M
  * Look the message up with Gmail's search. Inside Gmail's app this only changes the part of
  * the address after #, so the page is not reloaded (which could cut off a send still going).
  */
-async function findMessage(page: BrowserPage, message: MailMessage, folder: 'sent' | 'drafts', account?: string): Promise<boolean> {
-  const target = searchUrl(message, folder, account);
+async function findMessage(page: BrowserPage, message: MailMessage, folder: 'sent' | 'drafts', account?: string, after?: string): Promise<boolean> {
   try {
+    const query = mailLookup(message.to, message.subject, after ?? new Date(Date.now() - 86400000).toISOString(), folder);
+    const target = mailboxUrl({ query }, account);
     const current = await page.url();
     // Gmail turns the compose address (view=cm) into tf=cm; a hash change on that page doesn't search.
     if (isGmailPage(current) && !/[?&](view|tf)=cm\b/.test(current)) {
@@ -279,9 +334,9 @@ async function findMessage(page: BrowserPage, message: MailMessage, folder: 'sen
     while (Date.now() < deadline) {
       await page.wait(1000);
       const hit = await page.evaluate<boolean>(
-        `const ready = [...document.querySelectorAll('input')].some(i => i.value.includes(arguments[1]) && i.value.includes(arguments[2]));
-         return ready && [...document.querySelectorAll('tr.zA')].some(r => r.getClientRects().length > 0 && r.innerText.includes(arguments[0]));`,
-        message.subject, 'in:' + folder, message.to[0]
+        `const ready = [...document.querySelectorAll('input')].some(i => i.getClientRects().length && i.value.trim() === arguments[1]);
+         return ready && [...document.querySelectorAll('tr.zA')].filter(r => r.getClientRects().length && r.querySelector('.bog')?.innerText.trim() === arguments[0]).length === 1;`,
+        message.subject, query
       );
       if (hit) return true;
     }

@@ -252,6 +252,15 @@ export function fileTooLargeError(name = 'File'): Error {
   return new Error(`${name} is over the ${maxFileBytes() / MB} MB limit (D2L_MAX_FILE_MB).`);
 }
 
+/** Key used by Gmail's contacts autocomplete endpoint. */
+export function gmailApiKey(): string {
+  const key = process.env.D2L_GMAIL_API_KEY?.trim();
+  if (!key) {
+    throw new Error('Set D2L_GMAIL_API_KEY to look up contacts, or provide the full email address.');
+  }
+  return key;
+}
+
 /** Whether draft_email and send_email are offered (D2L_EMAIL=off leaves them out). */
 export function emailEnabled(): boolean {
   return envFlag('D2L_EMAIL') !== false && process.env.D2L_EMAIL?.toLowerCase() !== 'off';

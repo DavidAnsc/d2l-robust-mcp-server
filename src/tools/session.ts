@@ -32,14 +32,14 @@ export const sessionTools = {
   },
 
   sign_in_again: {
-    description: `Sign in to D2L again with the saved login (and automatic Microsoft sign-in, if set up). Call it once when another tool fails with SESSION_EXPIRED, times out, or returns nothing. Returns "signed_in": retry the call that failed. Returns "in_progress": sign-in is still running in the background; call sign_in_again again (it joins the same attempt). Fails with SESSION_EXPIRED and the reason when it cannot sign in by itself (e.g. two-step verification); tell the user that message.`,
+    description: `Sign in to D2L again with the saved login (and automatic Microsoft sign-in, if set up). Call it once when another tool fails with SESSION_EXPIRED. Returns "signed_in": retry the failed read. Returns "in_progress": sign-in is still running in the background; call sign_in_again again (it joins the same attempt). Fails with SESSION_EXPIRED and the reason when it cannot sign in by itself (e.g. two-step verification); tell the user that message.`,
     schema: {},
     handler: async (): Promise<string> => {
       const result = await signInAgain(SIGN_IN_WAIT_MS);
       return toJson(
         result === 'signed_in'
-          ? { result, next: 'Signed in. Retry the call that failed.' }
-          : { result, next: 'Still signing in. Call sign_in_again again, then retry the call that failed.' }
+          ? { result, next: 'Signed in. Retry the failed read.' }
+          : { result, next: 'Still signing in. Call sign_in_again again, then retry the failed read.' }
       );
     },
   },

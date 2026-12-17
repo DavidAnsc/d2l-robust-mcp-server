@@ -14,6 +14,7 @@
  */
 import { createHash } from 'crypto';
 import { cookieHeader } from './browser.js';
+import { gmailApiKey } from './config.js';
 import { SIGNED_OUT, withGoogle } from './google.js';
 
 export interface Contact {
@@ -24,8 +25,6 @@ export interface Contact {
 
 const AUTOCOMPLETE_URL = 'https://peoplestack-pa.clients6.google.com/$rpc/peoplestack.PeopleStackAutocompleteService/Autocomplete';
 const ORIGIN = 'https://mail.google.com';
-/** The public key Gmail's web page sends with this request (the same for every user; not a secret). */
-const API_KEY = 'AIzaSyBm7aDMG9actsWSlx-MvrYsepwdnLgz69I';
 /** Gmail's client number in the request: suggestions ranked the way Gmail ranks them. */
 const GMAIL_CLIENT = 134;
 export const MAX_CONTACTS = 20;
@@ -102,6 +101,7 @@ export function pickContact(query: string, contacts: Contact[]): Contact | null 
  * account's contacts and directory. One browser start for all of them.
  */
 export async function findContacts(queries: string[], limit = 8): Promise<Contact[][]> {
+  const apiKey = gmailApiKey();
   const size = Math.min(Math.max(1, Math.floor(limit)), MAX_CONTACTS);
   return withGoogle<Contact[][]>(async (context) => {
     const jar = await context.cookies();
@@ -114,7 +114,7 @@ export async function findContacts(queries: string[], limit = 8): Promise<Contac
         headers: {
           authorization: sapisidHash(sapisid, ORIGIN),
           'content-type': 'application/json+protobuf',
-          'x-goog-api-key': API_KEY,
+          'x-goog-api-key': apiKey,
           // The account's place in the profile, not its address (Google refuses an address
           // here). The profile is normally signed into the school account only.
           'x-goog-authuser': '0',

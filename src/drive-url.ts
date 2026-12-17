@@ -153,6 +153,7 @@ export function findDriveLinks(text: string): string[] {
 }
 
 export interface DriveEntry {
+  parent?: string;
   title: string;
   id: string;
   kind: DriveKind;
