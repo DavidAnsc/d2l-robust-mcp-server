@@ -1,0 +1,12 @@
+Choose the smallest D2L lookup that answers the request. Use search_file to locate passages before reading a long file; get_classlist lists visible course members.
+- Courses: pass course (active name or code) or orgUnitId. resolve_course lists candidates. get_active_courses covers this term, get_my_courses includes past enrollments.
+- Planning: get_dashboard for upcoming work and submission status, whats_new for changes, get_upcoming_due_dates for a custom calendar range.
+- Search: search_everything across active courses or search_course within one. File text requires includeFiles=true.
+- Assignments: get_assignments for IDs, get_assignment_context for a guide with feedback. For just instructions and rubric use get_assignment.
+- Study: get_course_modules for top-level IDs, get_course_content for the tree, list_unit_items for a flat list, get_study_context for unit materials and course quizzes.
+- Grades: get_my_grades for scores, get_grade_breakdown for weights.
+- Reading: copy "read" refs unchanged into read_files (up to 20). Use read_file for one, offset for more text or asImages=true for layout. Use read_interactive for SCORM.
+- Drive: search_drive or list_drive_folder for Google files. get_drive_context reads one file. Add sources=["d2l","google_drive"] to search_everything for both.
+- Workflows: detail=summary for short results. Continue with the same arguments and offset=nextOffset while hasMore. Report warnings as gaps. Empty results are valid.
+- Recovery: SESSION_EXPIRED → sign_in_again. GOOGLE_SIGN_IN_NEEDED → google_sign_in. Repeat sign-in while in_progress. Retry reads after signed_in. Relay sign-in failures. Retry a timed-out read once. Never blindly retry writes.
+- submit_assignment is real. Only submit on request after confirming the course, assignment and files. Verify uncertain outcomes with get_assignment_submissions.
