@@ -1,0 +1,6529 @@
+{
+ "tools": [
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "resolve_course",
+    "description": "Find an active course by name or code. Use the returned orgUnitId. Ask which candidate if ambiguous, or check get_my_courses for past terms.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "required": [
+      "course"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "status": {
+       "type": "string",
+       "enum": [
+        "resolved",
+        "COURSE_AMBIGUOUS",
+        "NOT_FOUND"
+       ]
+      },
+      "candidates": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "orgUnitId": {
+          "type": "number"
+         },
+         "name": {
+          "type": "string"
+         },
+         "code": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "orgUnitId",
+         "name",
+         "code"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "orgUnitId": {
+       "type": "number"
+      }
+     },
+     "required": [
+      "status",
+      "candidates"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_assignment_context",
+    "description": "Prepare an assignment guide from a get_assignments ID. Returns instructions, rubric, related materials (paged), submissions and feedback. Pass read refs to read_files.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "assignmentId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The assignment Id from get_assignments."
+      },
+      "searchDiscussions": {
+       "type": "boolean",
+       "description": "Include discussion mentions. Defaults to true for full detail only."
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 20."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "required": [
+      "assignmentId"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "nextActions": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "tool": {
+          "type": "string",
+          "const": "read_files"
+         },
+         "arguments": {
+          "type": "object",
+          "properties": {
+           "files": {
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "source": {
+               "type": "string",
+               "enum": [
+                "topic",
+                "assignment_attachment",
+                "submission_file",
+                "feedback_file",
+                "announcement_attachment",
+                "overview_attachment",
+                "url",
+                "google_drive",
+                "gmail_attachment"
+               ]
+              },
+              "threadId": {
+               "type": "string",
+               "pattern": "^[a-f0-9]{10,32}$"
+              },
+              "messageId": {
+               "type": "string",
+               "pattern": "^[a-f0-9]{10,32}$"
+              },
+              "part": {
+               "type": "string",
+               "pattern": "^\\d+(?:\\.\\d+)*$"
+              },
+              "orgUnitId": {
+               "type": "integer",
+               "exclusiveMinimum": 0
+              },
+              "topicId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "assignmentId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "submissionId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "fileId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "entityId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "entityType": {
+               "type": "string",
+               "enum": [
+                "user",
+                "group"
+               ]
+              },
+              "announcementId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "url": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "source"
+             ],
+             "additionalProperties": false,
+             "description": "A file reference, copied from the \"read\" field of any listing tool."
+            }
+           }
+          },
+          "required": [
+           "files"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "required": [
+         "tool",
+         "arguments"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "warnings": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "next": {
+       "type": "string"
+      },
+      "orgUnitId": {
+       "type": "number"
+      },
+      "assignment": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "name": {
+         "type": "string"
+        },
+        "instructions": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "name"
+       ],
+       "additionalProperties": true
+      },
+      "related": {
+       "type": "object",
+       "properties": {
+        "content": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "title": {
+            "type": "string"
+           },
+           "topicId": {
+            "type": "number"
+           },
+           "read": {
+            "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items",
+            "description": "A file reference, copied from the \"read\" field of any listing tool."
+           }
+          },
+          "required": [
+           "title",
+           "topicId"
+          ],
+          "additionalProperties": true
+         }
+        }
+       },
+       "required": [
+        "content"
+       ],
+       "additionalProperties": true
+      },
+      "submissions": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "submitted": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "submitted"
+        ],
+        "additionalProperties": true
+       }
+      }
+     },
+     "required": [
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset",
+      "warnings",
+      "next",
+      "orgUnitId",
+      "assignment"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_study_context",
+    "description": "Plan study for a unit by title or module ID. Returns paged materials and course-wide quizzes. Full adds the syllabus overview. Use read_files for selected materials.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "moduleId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "A ModuleId from get_course_content."
+      },
+      "moduleIds": {
+       "type": "array",
+       "items": {
+        "type": "integer",
+        "exclusiveMinimum": 0
+       },
+       "maxItems": 30,
+       "description": "Several modules at once, e.g. every week before a midterm."
+      },
+      "moduleTitle": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Find modules by title, e.g. \"Unit 3\". Exact matches win; otherwise every title containing it as whole words."
+      },
+      "kinds": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "enum": [
+         "file",
+         "page",
+         "link",
+         "video",
+         "audio",
+         "assignment",
+         "quiz",
+         "discussion",
+         "checklist",
+         "survey",
+         "external_tool",
+         "scorm",
+         "google_drive",
+         "other"
+        ]
+       },
+       "description": "Keep only these kinds of item, e.g. [\"file\",\"page\"]."
+      },
+      "extensions": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       },
+       "description": "Keep only files with these extensions, e.g. [\"pptx\",\"pdf\"]."
+      },
+      "unit": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Alias for moduleTitle."
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 20."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "nextActions": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "tool": {
+          "type": "string",
+          "const": "read_files"
+         },
+         "arguments": {
+          "type": "object",
+          "properties": {
+           "files": {
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "source": {
+               "type": "string",
+               "enum": [
+                "topic",
+                "assignment_attachment",
+                "submission_file",
+                "feedback_file",
+                "announcement_attachment",
+                "overview_attachment",
+                "url",
+                "google_drive",
+                "gmail_attachment"
+               ]
+              },
+              "threadId": {
+               "type": "string",
+               "pattern": "^[a-f0-9]{10,32}$"
+              },
+              "messageId": {
+               "type": "string",
+               "pattern": "^[a-f0-9]{10,32}$"
+              },
+              "part": {
+               "type": "string",
+               "pattern": "^\\d+(?:\\.\\d+)*$"
+              },
+              "orgUnitId": {
+               "type": "integer",
+               "exclusiveMinimum": 0
+              },
+              "topicId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "assignmentId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "submissionId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "fileId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "entityId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "entityType": {
+               "type": "string",
+               "enum": [
+                "user",
+                "group"
+               ]
+              },
+              "announcementId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "url": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "source"
+             ],
+             "additionalProperties": false,
+             "description": "A file reference, copied from the \"read\" field of any listing tool."
+            }
+           }
+          },
+          "required": [
+           "files"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "required": [
+         "tool",
+         "arguments"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "warnings": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "next": {
+       "type": "string"
+      },
+      "orgUnitId": {
+       "type": "number"
+      },
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "topicId": {
+          "type": "number"
+         },
+         "read": {
+          "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items",
+          "description": "A file reference, copied from the \"read\" field of any listing tool."
+         }
+        },
+        "required": [
+         "title",
+         "topicId"
+        ],
+        "additionalProperties": true
+       }
+      },
+      "modules": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      },
+      "courseQuizzes": {
+       "anyOf": [
+        {
+         "type": "array",
+         "items": {
+          "$ref": "#/properties/modules/items"
+         }
+        },
+        {
+         "$ref": "#/properties/modules/items"
+        }
+       ]
+      },
+      "overview": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset",
+      "warnings",
+      "next",
+      "orgUnitId",
+      "items",
+      "modules"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_dashboard",
+    "description": "Plan work across active courses. Pages by course. Includes assignment status and calendar for the next 14 days, recent grades and announcements. Use get_assignment_context for details.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "since": {
+       "type": "string",
+       "description": "How far back: \"24h\", \"7d\" (default), \"2w\", or a date like 2026-11-01."
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 20."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "nextActions": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "tool": {
+          "type": "string",
+          "const": "read_files"
+         },
+         "arguments": {
+          "type": "object",
+          "properties": {
+           "files": {
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "source": {
+               "type": "string",
+               "enum": [
+                "topic",
+                "assignment_attachment",
+                "submission_file",
+                "feedback_file",
+                "announcement_attachment",
+                "overview_attachment",
+                "url",
+                "google_drive",
+                "gmail_attachment"
+               ]
+              },
+              "threadId": {
+               "type": "string",
+               "pattern": "^[a-f0-9]{10,32}$"
+              },
+              "messageId": {
+               "type": "string",
+               "pattern": "^[a-f0-9]{10,32}$"
+              },
+              "part": {
+               "type": "string",
+               "pattern": "^\\d+(?:\\.\\d+)*$"
+              },
+              "orgUnitId": {
+               "type": "integer",
+               "exclusiveMinimum": 0
+              },
+              "topicId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "assignmentId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "submissionId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "fileId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "entityId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "entityType": {
+               "type": "string",
+               "enum": [
+                "user",
+                "group"
+               ]
+              },
+              "announcementId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "url": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "source"
+             ],
+             "additionalProperties": false,
+             "description": "A file reference, copied from the \"read\" field of any listing tool."
+            }
+           }
+          },
+          "required": [
+           "files"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "required": [
+         "tool",
+         "arguments"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "warnings": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "next": {
+       "type": "string"
+      },
+      "courses": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "orgUnitId": {
+          "type": "number"
+         },
+         "name": {
+          "type": "string"
+         },
+         "assignments": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "additionalProperties": {}
+          }
+         },
+         "warnings": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "required": [
+         "orgUnitId",
+         "name",
+         "warnings"
+        ],
+        "additionalProperties": true
+       }
+      }
+     },
+     "required": [
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset",
+      "warnings",
+      "next",
+      "courses"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "search_everything",
+    "description": "Search active D2L courses and optionally Google Drive. Pages by ranked match. File text is opt-in. Use read_files for matching read refs.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "sources": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "enum": [
+         "d2l",
+         "google_drive"
+        ]
+       },
+       "minItems": 1,
+       "description": "Defaults to D2L only. Add google_drive for up to 50 Drive results after ranked course hits."
+      },
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Words to find, e.g. eigenvalue or \"Bayes theorem\"."
+      },
+      "includeFiles": {
+       "type": "boolean",
+       "description": "Also search inside every file (reads them all the first time; cached after). Default false."
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 20."
+      }
+     },
+     "required": [
+      "query"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "nextActions": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "tool": {
+          "type": "string",
+          "const": "read_files"
+         },
+         "arguments": {
+          "type": "object",
+          "properties": {
+           "files": {
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "source": {
+               "type": "string",
+               "enum": [
+                "topic",
+                "assignment_attachment",
+                "submission_file",
+                "feedback_file",
+                "announcement_attachment",
+                "overview_attachment",
+                "url",
+                "google_drive",
+                "gmail_attachment"
+               ]
+              },
+              "threadId": {
+               "type": "string",
+               "pattern": "^[a-f0-9]{10,32}$"
+              },
+              "messageId": {
+               "type": "string",
+               "pattern": "^[a-f0-9]{10,32}$"
+              },
+              "part": {
+               "type": "string",
+               "pattern": "^\\d+(?:\\.\\d+)*$"
+              },
+              "orgUnitId": {
+               "type": "integer",
+               "exclusiveMinimum": 0
+              },
+              "topicId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "assignmentId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "submissionId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "fileId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "entityId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "entityType": {
+               "type": "string",
+               "enum": [
+                "user",
+                "group"
+               ]
+              },
+              "announcementId": {
+               "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items/properties/orgUnitId"
+              },
+              "url": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "source"
+             ],
+             "additionalProperties": false,
+             "description": "A file reference, copied from the \"read\" field of any listing tool."
+            }
+           }
+          },
+          "required": [
+           "files"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "required": [
+         "tool",
+         "arguments"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "warnings": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "next": {
+       "type": "string"
+      },
+      "matches": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "source": {
+          "type": "string",
+          "enum": [
+           "d2l",
+           "google_drive"
+          ]
+         },
+         "orgUnitId": {
+          "type": "number"
+         },
+         "where": {
+          "type": "string"
+         },
+         "score": {
+          "type": "number"
+         },
+         "read": {
+          "$ref": "#/properties/nextActions/items/properties/arguments/properties/files/items",
+          "description": "A file reference, copied from the \"read\" field of any listing tool."
+         }
+        },
+        "required": [
+         "source",
+         "where"
+        ],
+        "additionalProperties": true
+       }
+      }
+     },
+     "required": [
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset",
+      "warnings",
+      "next",
+      "matches"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_assignments",
+    "description": "Find assignment IDs by status or due date in one course. Returns deadlines, points and instructions. Use get_assignment_context for a guide or get_assignment for just the details.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "status": {
+       "type": "string",
+       "enum": [
+        "upcoming",
+        "past",
+        "all"
+       ],
+       "description": "upcoming: due date in the future or none; past: due date gone by."
+      },
+      "dueWithinDays": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 365,
+       "description": "Only assignments due within this many days from now."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 20."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      }
+     },
+     "required": [
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset",
+      "items"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_assignment",
+    "description": "One assignment in full: instructions, due and availability dates, points, the rubric (every criterion and level), its grade item and weight, allowed file types, links, and attachments with \"read\" refs (read them with read_files). Next: find_related for course content and announcements about it, get_assignment_submissions for your feedback.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "assignmentId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The assignment Id from get_assignments. Example: 37812"
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "required": [
+      "assignmentId"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_assignment_submissions",
+    "description": "Your submissions for an assignment (every attempt), with timestamps, comments, the grade and feedback. Submitted files and feedback files carry \"read\" refs for read_files. Use to answer: \"Did I submit this?\", \"What feedback did I get?\"",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "assignmentId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The assignment Id from get_assignments. Example: 37812"
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 20."
+      }
+     },
+     "required": [
+      "assignmentId"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      }
+     },
+     "required": [
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset",
+      "items"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_course_content",
+    "description": "Explore the full module tree with topic IDs, kinds and read refs. Use get_course_modules for a compact outline or list_unit_items for a flat list.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_course_topic",
+    "description": "Get details about a specific course topic/lecture/reading including title, description, URL, and linked assignments. Use after get_course_content to get more info about a specific item.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "topicId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The TopicId from get_course_content. Example: 968299"
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "required": [
+      "topicId"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_course_modules",
+    "description": "Get a quick outline with top-level module IDs, descriptions and topic counts. Pass moduleId to get_study_context or get_course_module.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 20."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      }
+     },
+     "required": [
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset",
+      "items"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_course_module",
+    "description": "Get everything inside one course module/section: its topics (with kinds and TopicIds) and sub-modules. Readable topics carry \"read\" refs for read_files; list_unit_items gives a flat list with module paths.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "moduleId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The ModuleId from get_course_modules or get_course_content. Example: 968296"
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "required": [
+      "moduleId"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_my_grades",
+    "description": "Check scores and feedback for individual grade items. Use get_grade_breakdown for category weights and the released final grade.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 20."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      }
+     },
+     "required": [
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset",
+      "items"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_upcoming_due_dates",
+    "description": "Check one course’s calendar for a date range. Returns events and linked deadlines from 7 days ago through 30 days ahead by default. Use get_dashboard for submission status across courses.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "daysBack": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 365,
+       "description": "Number of days in the past to include (default: 7)"
+      },
+      "daysAhead": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 365,
+       "description": "Number of days in the future to include (default: 30)"
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 20."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      }
+     },
+     "required": [
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset",
+      "items"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_announcements",
+    "description": "Get course announcements from instructors: title, body, date, and attachments with \"read\" refs for read_files. Narrow with since (\"7d\", \"2w\", a date) and query (words that must all appear). Use to answer: \"Any new announcements?\", \"Did the professor say anything about the midterm?\"",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "since": {
+       "type": "string",
+       "description": "Only announcements from this recent: \"48h\", \"7d\", \"2w\" or a date such as 2026-11-01."
+      },
+      "query": {
+       "type": "string",
+       "description": "Only announcements whose title or body contain all these words."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 20."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      }
+     },
+     "required": [
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset",
+      "items"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_classlist",
+    "description": "List course members visible to the student, with names, roles and emails when permitted. Filter by roleId and continue with nextOffset.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "roleId": {
+       "type": "integer",
+       "exclusiveMinimum": 0
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 20."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_my_courses",
+    "description": "Find past or inactive enrollments. Returns course IDs, names, codes, dates and access status. Use get_active_courses for this term.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 20."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      }
+     },
+     "required": [
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset",
+      "items"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_session_status",
+    "description": "Check whether the saved D2L login session still works. Returns state (\"valid\", \"expired\" or \"unknown\"), when it last worked, and what to do if it has expired. Set check=true to test it now with a lightweight API call; otherwise reports what the server last saw. Use when other tools fail with SESSION_EXPIRED, or before a scheduled summary.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "check": {
+       "type": "boolean",
+       "description": "Make a live API call to verify the session (default: false)"
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "sign_in_again",
+    "description": "Sign in to D2L again with the saved login (and automatic Microsoft sign-in, if set up). Call it once when another tool fails with SESSION_EXPIRED. Returns \"signed_in\": retry the failed read. Returns \"in_progress\": sign-in is still running in the background; call sign_in_again again (it joins the same attempt). Fails with SESSION_EXPIRED and the reason when it cannot sign in by itself (e.g. two-step verification); tell the user that message.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {},
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "search_file",
+    "description": "Find relevant text passages in one file using case-insensitive query words. Returns excerpts, character offsets and page/slide markers when present. Pass a hit read ref to read_file for context. Images without extracted text cannot be searched.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "read": {
+       "type": "object",
+       "properties": {
+        "source": {
+         "type": "string",
+         "enum": [
+          "topic",
+          "assignment_attachment",
+          "submission_file",
+          "feedback_file",
+          "announcement_attachment",
+          "overview_attachment",
+          "url",
+          "google_drive",
+          "gmail_attachment"
+         ]
+        },
+        "threadId": {
+         "type": "string",
+         "pattern": "^[a-f0-9]{10,32}$"
+        },
+        "messageId": {
+         "type": "string",
+         "pattern": "^[a-f0-9]{10,32}$"
+        },
+        "part": {
+         "type": "string",
+         "pattern": "^\\d+(?:\\.\\d+)*$"
+        },
+        "orgUnitId": {
+         "type": "integer",
+         "exclusiveMinimum": 0
+        },
+        "topicId": {
+         "$ref": "#/properties/read/properties/orgUnitId"
+        },
+        "assignmentId": {
+         "$ref": "#/properties/read/properties/orgUnitId"
+        },
+        "submissionId": {
+         "$ref": "#/properties/read/properties/orgUnitId"
+        },
+        "fileId": {
+         "$ref": "#/properties/read/properties/orgUnitId"
+        },
+        "entityId": {
+         "$ref": "#/properties/read/properties/orgUnitId"
+        },
+        "entityType": {
+         "type": "string",
+         "enum": [
+          "user",
+          "group"
+         ]
+        },
+        "announcementId": {
+         "$ref": "#/properties/read/properties/orgUnitId"
+        },
+        "url": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "source"
+       ],
+       "additionalProperties": false,
+       "description": "A file reference, copied from the \"read\" field of any listing tool."
+      },
+      "query": {
+       "type": "string",
+       "minLength": 1
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20
+      }
+     },
+     "required": [
+      "read",
+      "query"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "read_file",
+    "description": "Open one file by passing its \"read\" ref as the arguments. Returns extracted text or the original image. For diagrams, equations or slide layout use asImages=true with pages. Continue long text with the returned offset. Use read_files for batches or read_interactive for SCORM.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "threadId": {
+       "type": "string",
+       "pattern": "^[a-f0-9]{10,32}$"
+      },
+      "messageId": {
+       "type": "string",
+       "pattern": "^[a-f0-9]{10,32}$"
+      },
+      "part": {
+       "type": "string",
+       "pattern": "^\\d+(?:\\.\\d+)*$"
+      },
+      "source": {
+       "type": "string",
+       "enum": [
+        "topic",
+        "assignment_attachment",
+        "submission_file",
+        "feedback_file",
+        "announcement_attachment",
+        "overview_attachment",
+        "url",
+        "google_drive",
+        "gmail_attachment"
+       ],
+       "description": "Where the file comes from; decides which IDs are needed."
+      },
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "topicId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "For source \"topic\": the topic id."
+      },
+      "assignmentId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "For assignment, submission and feedback files: the assignment id."
+      },
+      "submissionId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "For source \"submission_file\": the submissionId."
+      },
+      "fileId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The fileId of the attachment, submitted file or feedback file."
+      },
+      "entityId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "For \"feedback_file\" on a group assignment: the entityId from get_assignment_submissions."
+      },
+      "entityType": {
+       "type": "string",
+       "enum": [
+        "user",
+        "group"
+       ],
+       "description": "For \"feedback_file\": defaults to \"user\"."
+      },
+      "announcementId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "For source \"announcement_attachment\": the announcement id."
+      },
+      "url": {
+       "type": "string",
+       "description": "For source \"url\": a D2L path such as /content/enforced/12345-CS101/notes.pdf. For \"google_drive\": the Google Docs/Drive link."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Character to start from, for reading a long file in parts. Default 0."
+      },
+      "maxChars": {
+       "type": "integer",
+       "minimum": 1000,
+       "maximum": 200000,
+       "description": "Most characters to return in one reply. Default 40000."
+      },
+      "asImages": {
+       "type": "boolean",
+       "description": "Return pictures of pages/slides instead of text: for diagrams, equations, charts and scanned pages. PDF, PowerPoint, Word."
+      },
+      "pages": {
+       "type": "string",
+       "description": "With asImages: which pages or slides, e.g. \"3\", \"2-5\", \"1,4,7-9\". Default the first 10."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "required": [
+      "source"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "read_files",
+    "description": "Read up to 20 files in order. Copy \"read\" refs from listings into files. Each header identifies its source and gives a read_file call for any remaining text (default 15000 characters each, 150000 total).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "source": {
+          "type": "string",
+          "enum": [
+           "topic",
+           "assignment_attachment",
+           "submission_file",
+           "feedback_file",
+           "announcement_attachment",
+           "overview_attachment",
+           "url",
+           "google_drive",
+           "gmail_attachment"
+          ]
+         },
+         "threadId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{10,32}$"
+         },
+         "messageId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{10,32}$"
+         },
+         "part": {
+          "type": "string",
+          "pattern": "^\\d+(?:\\.\\d+)*$"
+         },
+         "orgUnitId": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+         },
+         "topicId": {
+          "$ref": "#/properties/files/items/properties/orgUnitId"
+         },
+         "assignmentId": {
+          "$ref": "#/properties/files/items/properties/orgUnitId"
+         },
+         "submissionId": {
+          "$ref": "#/properties/files/items/properties/orgUnitId"
+         },
+         "fileId": {
+          "$ref": "#/properties/files/items/properties/orgUnitId"
+         },
+         "entityId": {
+          "$ref": "#/properties/files/items/properties/orgUnitId"
+         },
+         "entityType": {
+          "type": "string",
+          "enum": [
+           "user",
+           "group"
+          ]
+         },
+         "announcementId": {
+          "$ref": "#/properties/files/items/properties/orgUnitId"
+         },
+         "url": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "source"
+        ],
+        "additionalProperties": false,
+        "description": "A file reference, copied from the \"read\" field of any listing tool."
+       },
+       "minItems": 1,
+       "maxItems": 20,
+       "description": "File references to read, in the order you want them."
+      },
+      "maxCharsPerFile": {
+       "type": "integer",
+       "minimum": 2000,
+       "maximum": 150000,
+       "description": "Most characters per file (default 15000)."
+      }
+     },
+     "required": [
+      "files"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "list_unit_items",
+    "description": "List one or more units as a flat list with module paths, descriptions, item kinds and read refs. Choose moduleTitle, moduleId or moduleIds. Filter by kinds or extensions. Use read_files for selected items or get_study_context to include quizzes.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "moduleId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "A ModuleId from get_course_content."
+      },
+      "moduleIds": {
+       "type": "array",
+       "items": {
+        "type": "integer",
+        "exclusiveMinimum": 0
+       },
+       "maxItems": 30,
+       "description": "Several modules at once, e.g. every week before a midterm."
+      },
+      "moduleTitle": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Find modules by title, e.g. \"Unit 3\". Exact matches win; otherwise every title containing it as whole words."
+      },
+      "kinds": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "enum": [
+         "file",
+         "page",
+         "link",
+         "video",
+         "audio",
+         "assignment",
+         "quiz",
+         "discussion",
+         "checklist",
+         "survey",
+         "external_tool",
+         "scorm",
+         "google_drive",
+         "other"
+        ]
+       },
+       "description": "Keep only these kinds of item, e.g. [\"file\",\"page\"]."
+      },
+      "extensions": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       },
+       "description": "Keep only files with these extensions, e.g. [\"pptx\",\"pdf\"]."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "find_related",
+    "description": "Find what in a course points at one assignment: content that links to it or names it, the items next to that link (often notes or templates), announcements that mention it (with their text) and, with searchDiscussions=true, discussion posts that do. Matches short forms (\"HW3\" for \"Homework 3\"). Returns references, not file contents: read the useful ones with read_files. Pair with get_assignment (instructions, rubric, weight, attachments) when writing an assignment guide.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "assignmentId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The assignment Id from get_assignments."
+      },
+      "searchDiscussions": {
+       "type": "boolean",
+       "description": "Also search every discussion topic for posts that mention it (slower; default false)."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "required": [
+      "assignmentId"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_quizzes",
+    "description": "List a course's quizzes and tests: name, open/close/due dates, time limit, attempts allowed, description and instructions. If the school hides the quiz list from students, returns the quizzes found in the course content and calendar instead. Use to answer: \"When is the midterm?\", \"How long is quiz 3?\", \"How many attempts do I get?\"",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_quiz",
+    "description": "Details of one quiz, plus your attempts and scores when the school shows them. (Quiz questions are not available through the API to students.)",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "quizId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The quiz id from get_quizzes."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "required": [
+      "quizId"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_discussions",
+    "description": "List a course's discussion forums and their topics (forumId, topicId, name, description, open dates). Read the posts of one topic with get_discussion_posts. Instructors often answer assignment questions here.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_discussion_posts",
+    "description": "The posts in one discussion topic, as threads (each post with its replies indented under it): subject, author, date and text.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "forumId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The forumId from get_discussions."
+      },
+      "topicId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The topicId from get_discussions."
+      },
+      "maxPosts": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 1000,
+       "description": "Most posts to show (default 200)."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Character to start from, to read the next part. Default 0 (builds the document fresh)."
+      },
+      "maxChars": {
+       "type": "integer",
+       "minimum": 2000,
+       "maximum": 200000,
+       "description": "Most characters to return in one reply. Default 40000."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "required": [
+      "forumId",
+      "topicId"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_grade_breakdown",
+    "description": "How the course is graded and where you stand: every grade category and item with its weight and max points, your score on each, and your final grade if released. Use to answer: \"How much is the final worth?\", \"What matters most?\", \"What do I need on the exam?\"",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_course_overview",
+    "description": "The course's overview/syllabus: the Course Overview page, its attached file (often the syllabus PDF) and every content item titled like a syllabus, course outline or schedule, each with a \"read\" ref. Set includeText=true to also get the text of the file and up to three items. Use for course policies, late penalties, exam dates, what each unit covers.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "includeText": {
+       "type": "boolean",
+       "description": "Also include the text of the overview file and up to three syllabus items (default false)."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Character to start from, to read the next part. Default 0 (builds the document fresh)."
+      },
+      "maxChars": {
+       "type": "integer",
+       "minimum": 2000,
+       "maximum": 200000,
+       "description": "Most characters to return in one reply. Default 40000."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_checklists",
+    "description": "A course's checklists (instructor to-do lists for a unit or week), with their categories, items, descriptions and due dates.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_active_courses",
+    "description": "Your current courses only: excludes past terms, courses not yet started, and non-course units. Decided by course dates when Brightspace has them, otherwise by whether you've opened the course recently; each course says why it counts. D2L_ACTIVE_COURSES (comma-separated ids) overrides this. Start here for \"my courses this term\".",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 20."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      }
+     },
+     "required": [
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset",
+      "items"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "whats_new",
+    "description": "What's new across all your active courses (or the ones given) since a time: new announcements, new or changed content, grades released or changed, what's due in the next 14 days, and unread counts. Use for \"what did I miss?\", \"catch me up\", or a daily or weekly summary.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "since": {
+       "type": "string",
+       "description": "How far back: \"24h\", \"7d\" (default), \"2w\", or a date like 2026-11-01."
+      },
+      "orgUnitIds": {
+       "type": "array",
+       "items": {
+        "type": "integer",
+        "exclusiveMinimum": 0
+       },
+       "maxItems": 30,
+       "description": "Only these courses (default: every active course)."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Character to start from, to read the next part. Default 0 (builds the document fresh)."
+      },
+      "maxChars": {
+       "type": "integer",
+       "minimum": 2000,
+       "maximum": 200000,
+       "description": "Most characters to return in one reply. Default 40000."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "search_course",
+    "description": "Find where something is mentioned in a course: content titles and descriptions, assignment instructions, announcements and quizzes, and with includeFiles=true the text of every slide deck, PDF, document and page (results name the slide or page). All words must appear; use \"quotes\" for a phrase. Each match carries its ids, and a \"read\" ref for files: pass those to read_files.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Words to find, e.g. eigenvalue or \"Bayes theorem\"."
+      },
+      "includeFiles": {
+       "type": "boolean",
+       "description": "Also search inside every file (reads them all the first time; cached after). Default false."
+      },
+      "maxResults": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 200,
+       "description": "Most matches to list (default 30)."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Character to start from, to read the next part. Default 0 (builds the document fresh)."
+      },
+      "maxChars": {
+       "type": "integer",
+       "minimum": 2000,
+       "maximum": 200000,
+       "description": "Most characters to return in one reply. Default 40000."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "required": [
+      "query"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "get_drive_context",
+    "description": "Read a Drive file with its metadata, export formats and reusable read ref. Summary skips extraction. For folders use list_drive_folder.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "url": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Drive file URL or ID."
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Character offset in extracted text."
+      },
+      "maxChars": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100000
+      }
+     },
+     "required": [
+      "url"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "read": {
+       "type": "object",
+       "properties": {
+        "source": {
+         "type": "string",
+         "enum": [
+          "topic",
+          "assignment_attachment",
+          "submission_file",
+          "feedback_file",
+          "announcement_attachment",
+          "overview_attachment",
+          "url",
+          "google_drive",
+          "gmail_attachment"
+         ]
+        },
+        "threadId": {
+         "type": "string",
+         "pattern": "^[a-f0-9]{10,32}$"
+        },
+        "messageId": {
+         "type": "string",
+         "pattern": "^[a-f0-9]{10,32}$"
+        },
+        "part": {
+         "type": "string",
+         "pattern": "^\\d+(?:\\.\\d+)*$"
+        },
+        "orgUnitId": {
+         "type": "integer",
+         "exclusiveMinimum": 0
+        },
+        "topicId": {
+         "$ref": "#/properties/read/properties/orgUnitId"
+        },
+        "assignmentId": {
+         "$ref": "#/properties/read/properties/orgUnitId"
+        },
+        "submissionId": {
+         "$ref": "#/properties/read/properties/orgUnitId"
+        },
+        "fileId": {
+         "$ref": "#/properties/read/properties/orgUnitId"
+        },
+        "entityId": {
+         "$ref": "#/properties/read/properties/orgUnitId"
+        },
+        "entityType": {
+         "type": "string",
+         "enum": [
+          "user",
+          "group"
+         ]
+        },
+        "announcementId": {
+         "$ref": "#/properties/read/properties/orgUnitId"
+        },
+        "url": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "source"
+       ],
+       "additionalProperties": false,
+       "description": "A file reference, copied from the \"read\" field of any listing tool."
+      },
+      "formats": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "text": {
+       "type": "string"
+      },
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "id",
+      "kind",
+      "read",
+      "formats",
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "list_drive_folder",
+    "description": "List Drive files and subfolders. Set depth for nested files. Use read refs with read_files or get_drive_context for one file.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "url": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Drive folder link or ID."
+      },
+      "depth": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 4,
+       "description": "Levels to include. Default 1, at most 20 folders."
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 20."
+      }
+     },
+     "required": [
+      "url"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "count": {
+       "type": "number"
+      },
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      },
+      "warnings": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "folder": {
+       "type": "string"
+      },
+      "url": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset",
+      "count",
+      "items",
+      "warnings",
+      "folder",
+      "url"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "search_drive",
+    "description": "Search school Drive by title or content. Filters and offsets apply to the first 50 results. Use get_drive_context, list_drive_folder or attach a read ref to an email.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Words to find in Drive titles or text."
+      },
+      "kind": {
+       "type": "string",
+       "enum": [
+        "document",
+        "spreadsheets",
+        "presentation",
+        "folder",
+        "file",
+        "drawings",
+        "form"
+       ]
+      },
+      "folder": {
+       "type": "string",
+       "description": "Only files directly in this folder URL or ID."
+      },
+      "modifiedAfter": {
+       "type": "string",
+       "format": "date-time"
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 50,
+       "description": "Default 25. Searches the first 50 Drive results."
+      }
+     },
+     "required": [
+      "query"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "count": {
+       "type": "number"
+      },
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      },
+      "warnings": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "query": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset",
+      "count",
+      "items",
+      "warnings",
+      "query"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "google_sign_in",
+    "description": "Sign in to the school Google account used by Drive, Gmail and contacts. Call it when a Google tool returns GOOGLE_SIGN_IN_NEEDED. \"signed_in\": retry the failed read. Check Sent before retrying a send. \"in_progress\": call google_sign_in again. If it fails, tell the user its message.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {},
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email",
+    "local+public",
+    "local",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "read_interactive",
+    "description": "Read an interactive content item (SCORM package such as Articulate Rise or Storyline, H5P, or other content played in the browser) that read_file can't open as a file. Opens it in the logged-in browser as you would and returns the text on screen across all its frames. Articulate Storyline courses are read whole from their slide data (every slide and layer, without clicking through). For other multi-screen content, steps=N clicks its own Next/Continue button N times and returns each screen. screenshots=true adds pictures, for content drawn as images. Give a content topic (orgUnitId + topicId, kind \"scorm\") or a Brightspace URL (the topic's page, or a content-service player URL; player links expire within minutes, so prefer the topic). Opening it may count as viewing the content in Brightspace.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The course ID (orgUnitId from get_my_courses). Optional if D2L_COURSE_ID is set."
+      },
+      "topicId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The content topic id (from get_course_content or list_unit_items)."
+      },
+      "url": {
+       "type": "string",
+       "description": "Instead of a topic: a URL on the school host or *.brightspace.com."
+      },
+      "steps": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 50,
+       "description": "How many times to click Next/Continue, reading each screen. Default 0 (first screen only)."
+      },
+      "screenshots": {
+       "type": "boolean",
+       "description": "Also return a picture of each screen (at most 10)."
+      },
+      "maxChars": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "Most characters of text to return. Default 40000."
+      },
+      "course": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Active course name, abbreviation or code instead of orgUnitId."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "public+email",
+    "local+public",
+    "public"
+   ],
+   "tool": {
+    "name": "export_google_file",
+    "description": "Download a Google Doc or Slides deck. Default PDF preserves Google print layout. Use editable for DOCX or PPTX. Fetch downloadUrl with HTTPS GET within five minutes. Anyone with the link can download it, so keep it private. For inline page images use read_file with asImages=true.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "url": {
+       "type": "string",
+       "description": "Google Docs or Slides link from search_drive or the user."
+      },
+      "format": {
+       "type": "string",
+       "enum": [
+        "pdf",
+        "editable"
+       ]
+      }
+     },
+     "required": [
+      "url"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "local+public",
+    "local"
+   ],
+   "tool": {
+    "name": "download_file",
+    "description": "Download a file from D2L Brightspace or Google Drive. Provide a D2L content URL (e.g., https://<your-host>/content/enforced/<course>/file.docx or /content/enforced/...) or a Google Drive/Docs file link (Docs save as Word, Sheets as Excel, Slides as PowerPoint). Saved to the Downloads folder by default, or to a custom path. Returns the local file path, filename, size and content type, plus the text of PDF, Word, PowerPoint, Excel and plain-text files. Prefer read_file, which returns the contents without saving anything. Use this to save lecture slides, assignment files and other course materials linked in course content.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "url": {
+       "type": "string",
+       "description": "The D2L URL or path of the file, e.g. /content/enforced/12345-CS101/notes.docx"
+      },
+      "savePath": {
+       "type": "string",
+       "description": "Optional: directory or full file path to save to. Defaults to ~/Downloads (or D2L_DOWNLOAD_DIR)"
+      }
+     },
+     "required": [
+      "url"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "local+public",
+    "local"
+   ],
+   "tool": {
+    "name": "submit_assignment",
+    "description": "Submit (hand in) files to an assignment as the user, with an optional comment. This really submits on the school's site and can't be undone, so only call it when the user has asked to submit, and confirm the assignment and files with them first. Give each file as a local path, or as filename + contentBase64. Check get_assignment for allowed file types; get_assignment_submissions afterwards shows the submission.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "Explicit course ID from resolve_course or get_active_courses."
+      },
+      "assignmentId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The assignment Id from get_assignments. Example: 37812"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string",
+          "description": "Path of a file on this machine."
+         },
+         "filename": {
+          "type": "string",
+          "description": "Name to submit the file as (required with contentBase64; defaults to the path's name)."
+         },
+         "contentBase64": {
+          "type": "string",
+          "description": "The file's bytes, base64-encoded, instead of a path."
+         }
+        },
+        "additionalProperties": false
+       },
+       "minItems": 1,
+       "description": "The files to submit."
+      },
+      "comment": {
+       "type": "string",
+       "description": "Optional comment to go with the submission."
+      }
+     },
+     "required": [
+      "orgUnitId",
+      "assignmentId",
+      "files"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "public+email",
+    "email",
+    "public",
+    "none"
+   ],
+   "tool": {
+    "name": "submit_assignment",
+    "description": "Submit (hand in) files to an assignment as the user, with an optional comment. This really submits on the school's site and can't be undone, so only call it when the user has asked to submit, and confirm the assignment and files with them first. Give each file as filename + contentBase64 (local paths are off on this server). Check get_assignment for allowed file types; get_assignment_submissions afterwards shows the submission.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "orgUnitId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "Explicit course ID from resolve_course or get_active_courses."
+      },
+      "assignmentId": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "description": "The assignment Id from get_assignments. Example: 37812"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string",
+          "description": "Path of a file on this machine."
+         },
+         "filename": {
+          "type": "string",
+          "description": "Name to submit the file as (required with contentBase64; defaults to the path's name)."
+         },
+         "contentBase64": {
+          "type": "string",
+          "description": "The file's bytes, base64-encoded, instead of a path."
+         }
+        },
+        "additionalProperties": false
+       },
+       "minItems": 1,
+       "description": "The files to submit."
+      },
+      "comment": {
+       "type": "string",
+       "description": "Optional comment to go with the submission."
+      }
+     },
+     "required": [
+      "orgUnitId",
+      "assignmentId",
+      "files"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email"
+   ],
+   "tool": {
+    "name": "get_latest_inbox",
+    "description": "List newest school Gmail inbox conversations first, default 5. Returns sender, subject, date, unread status, snippet and threadId. Continue with nextOffset, then nextGmailPage. Use read_email for contents.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 5."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "gmailPage": {
+       "type": "integer",
+       "minimum": 1,
+       "description": "Gmail results page, default 1. Use nextGmailPage after consuming nextOffset."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email"
+   ],
+   "tool": {
+    "name": "search_inbox",
+    "description": "Search only school Gmail inbox conversations using Gmail search syntax. Returns compact previews newest first. Continue with nextOffset, then nextGmailPage. Use read_email for contents.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 5."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "gmailPage": {
+       "type": "integer",
+       "minimum": 1,
+       "description": "Gmail results page, default 1. Use nextGmailPage after consuming nextOffset."
+      },
+      "query": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     "required": [
+      "query"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email"
+   ],
+   "tool": {
+    "name": "verify_sent_email",
+    "description": "Independently check Sent for a recipient, exact subject and time window. Never opens, drafts or sends mail. A match does not establish delivery. Use after an uncertain send.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "anyOf": [
+        {
+         "type": "string",
+         "minLength": 1
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "minItems": 1
+        }
+       ],
+       "description": "Exact To address or addresses, not contact names."
+      },
+      "subject": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Exact subject as shown in the conversation list."
+      },
+      "after": {
+       "type": "string",
+       "format": "date-time",
+       "description": "ISO start time, ideally from the send receipt. Defaults to 24 hours ago."
+      },
+      "rfc822MessageId": {
+       "type": "string",
+       "pattern": "^[^<>\\s:\"()]+@[^<>\\s:\"()]+$",
+       "description": "Optional Internet Message-ID header without angle brackets. Identifies one specific copy even in a conversation."
+      },
+      "threadId": {
+       "type": "string",
+       "pattern": "^[a-f0-9]{10,32}$",
+       "description": "Optional conversation ID to narrow the match."
+      }
+     },
+     "required": [
+      "to",
+      "subject"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "status": {
+       "type": "string",
+       "enum": [
+        "sent",
+        "drafted",
+        "ambiguous",
+        "unverified"
+       ]
+      },
+      "verified": {
+       "type": "boolean"
+      },
+      "folder": {
+       "type": "string"
+      },
+      "after": {
+       "type": "string"
+      },
+      "matches": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      },
+      "next": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "status",
+      "verified",
+      "folder",
+      "after",
+      "matches",
+      "next"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email"
+   ],
+   "tool": {
+    "name": "get_email_status",
+    "description": "Check a matching conversation in Drafts or Sent without sending. Use folder=drafts to verify a saved draft.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "anyOf": [
+        {
+         "type": "string",
+         "minLength": 1
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "minItems": 1
+        }
+       ],
+       "description": "Exact To address or addresses, not contact names."
+      },
+      "subject": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Exact subject as shown in the conversation list."
+      },
+      "after": {
+       "type": "string",
+       "format": "date-time",
+       "description": "ISO start time, ideally from the send receipt. Defaults to 24 hours ago."
+      },
+      "rfc822MessageId": {
+       "type": "string",
+       "pattern": "^[^<>\\s:\"()]+@[^<>\\s:\"()]+$",
+       "description": "Optional Internet Message-ID header without angle brackets. Identifies one specific copy even in a conversation."
+      },
+      "threadId": {
+       "type": "string",
+       "pattern": "^[a-f0-9]{10,32}$",
+       "description": "Optional conversation ID to narrow the match."
+      },
+      "folder": {
+       "type": "string",
+       "enum": [
+        "sent",
+        "drafts"
+       ],
+       "description": "Check Sent by default or check Drafts explicitly."
+      }
+     },
+     "required": [
+      "to",
+      "subject"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "status": {
+       "type": "string",
+       "enum": [
+        "sent",
+        "drafted",
+        "ambiguous",
+        "unverified"
+       ]
+      },
+      "verified": {
+       "type": "boolean"
+      },
+      "folder": {
+       "type": "string"
+      },
+      "after": {
+       "type": "string"
+      },
+      "matches": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      },
+      "next": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "status",
+      "verified",
+      "folder",
+      "after",
+      "matches",
+      "next"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email"
+   ],
+   "tool": {
+    "name": "search_emails",
+    "description": "Search school Gmail by sender, subject, dates or keywords. Returns conversation IDs and snippets. Pass threadId to read_email or get_email_thread.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Gmail search terms, including from:, subject:, after: or before:. Defaults to inbox."
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 20."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      },
+      "scope": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset",
+      "items",
+      "scope"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email"
+   ],
+   "tool": {
+    "name": "list_drafts",
+    "description": "List conversations with drafts and previews in school Gmail. Review unsent drafts in Gmail before sending.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Gmail search terms, including from:, subject:, after: or before:. Defaults to inbox."
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 20."
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      },
+      "scope": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset",
+      "items",
+      "scope"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email"
+   ],
+   "tool": {
+    "name": "read_email",
+    "description": "Open the latest message in a conversation or select messageId from get_email_thread. May mark it read. Use attachment read refs with read_file.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "threadId": {
+       "type": "string",
+       "pattern": "^[a-f0-9]{10,32}$"
+      },
+      "messageId": {
+       "type": "string",
+       "pattern": "^[a-f0-9]{10,32}$"
+      }
+     },
+     "required": [
+      "threadId"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "threadId": {
+       "type": "string"
+      },
+      "subject": {
+       "type": "string"
+      },
+      "message": {
+       "type": "object",
+       "additionalProperties": {}
+      }
+     },
+     "required": [
+      "threadId",
+      "subject",
+      "message"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email"
+   ],
+   "tool": {
+    "name": "get_email_thread",
+    "description": "Open a Gmail conversation and page through its messages in display order. May mark it read. Use summary for headers and read_email for a selected message.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "threadId": {
+       "type": "string",
+       "pattern": "^[a-f0-9]{10,32}$"
+      },
+      "detail": {
+       "type": "string",
+       "enum": [
+        "summary",
+        "standard",
+        "full"
+       ],
+       "description": "Summary omits long text. Standard is the default. Full includes extended context."
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Start at nextOffset from the previous result."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "description": "Items per page, default 20."
+      }
+     },
+     "required": [
+      "threadId"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "threadId": {
+       "type": "string"
+      },
+      "subject": {
+       "type": "string"
+      },
+      "total": {
+       "type": "number"
+      },
+      "returned": {
+       "type": "number"
+      },
+      "hasMore": {
+       "type": "boolean"
+      },
+      "nextOffset": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "messages": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      }
+     },
+     "required": [
+      "threadId",
+      "subject",
+      "total",
+      "returned",
+      "hasMore",
+      "nextOffset",
+      "messages"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "public+email"
+   ],
+   "tool": {
+    "name": "prepare_email_upload",
+    "description": "Prepare a local email attachment without Base64. PUT the raw file with Content-Length to the private uploadUrl using an HTTP client (e.g. curl --upload-file). After HTTP 201 pass only {uploadId} in draft_email or send_email attachments. Expires in 15 minutes. Does not send mail.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "filename": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 255
+      },
+      "size": {
+       "type": "integer",
+       "exclusiveMinimum": 0,
+       "maximum": 52428800,
+       "description": "Exact file size in bytes."
+      }
+     },
+     "required": [
+      "filename",
+      "size"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email"
+   ],
+   "tool": {
+    "name": "reply_email",
+    "description": "Reply in the original conversation to its latest sender only. Copy threadId, messageId, sender and subject from read_email. Defaults to a draft. Confirm the recipient and text before sending.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "threadId": {
+       "type": "string",
+       "pattern": "^[a-f0-9]{10,32}$"
+      },
+      "messageId": {
+       "type": "string",
+       "pattern": "^[a-f0-9]{10,32}$"
+      },
+      "to": {
+       "type": "string",
+       "format": "email",
+       "description": "Exact sender address from read_email."
+      },
+      "subject": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Original thread subject, unchanged."
+      },
+      "body": {
+       "type": "string",
+       "minLength": 1
+      },
+      "action": {
+       "type": "string",
+       "enum": [
+        "draft",
+        "send"
+       ],
+       "description": "Defaults to draft. Only send after explicit confirmation."
+      }
+     },
+     "required": [
+      "threadId",
+      "messageId",
+      "to",
+      "subject",
+      "body"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "result": {
+       "type": "string",
+       "enum": [
+        "drafted",
+        "sent",
+        "upload_required"
+       ]
+      },
+      "status": {
+       "type": "string",
+       "enum": [
+        "sent",
+        "drafted",
+        "unverified",
+        "upload_required"
+       ]
+      },
+      "verify": {
+       "type": "object",
+       "properties": {
+        "tool": {
+         "type": "string"
+        },
+        "arguments": {
+         "type": "object",
+         "additionalProperties": {}
+        }
+       },
+       "required": [
+        "tool",
+        "arguments"
+       ],
+       "additionalProperties": false
+      },
+      "inSent": {
+       "type": "boolean"
+      },
+      "inDrafts": {
+       "type": "boolean"
+      },
+      "gmail": {
+       "type": "string"
+      },
+      "pending": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      },
+      "next": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "result"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email",
+    "local+email",
+    "public+email",
+    "email"
+   ],
+   "tool": {
+    "name": "find_contacts",
+    "description": "Look up email addresses in the user's school Gmail: their contacts and the school directory, the same suggestions Gmail's To box shows. Give a name or part of one (e.g. \"Miller\"). Returns each person's name and addresses, best match first. Use it to check who a name means before draft_email or send_email.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "description": "A name, or the start of a name or address."
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20,
+       "description": "Most people to return (default 8)."
+      }
+     },
+     "required": [
+      "query"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string"
+      },
+      "contacts": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      },
+      "note": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "query",
+      "contacts"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": true
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email"
+   ],
+   "tool": {
+    "name": "draft_email",
+    "description": "Write an email in the user's school Gmail and save it in Drafts without sending it, so they can review it (e.g. a message to a teacher about an assignment). Up to 50 recipients and 10 attachments. Returns whether Gmail shows it in Drafts. Prefer this over send_email unless the user asked to send.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Recipients: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "cc": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Cc: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "bcc": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Bcc: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "subject": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Subject line."
+      },
+      "body": {
+       "type": "string",
+       "minLength": 1,
+       "description": "The message, as plain text. Line breaks are kept; the Gmail signature stays below it."
+      },
+      "attachments": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string",
+          "description": "Path of a file on this machine."
+         },
+         "filename": {
+          "type": "string",
+          "description": "Optional attachment name for a path."
+         },
+         "uploadId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Use alone after prepare_email_upload and successful PUT. Preferred for local files."
+         },
+         "read": {
+          "type": "object",
+          "properties": {
+           "source": {
+            "type": "string",
+            "enum": [
+             "topic",
+             "assignment_attachment",
+             "submission_file",
+             "feedback_file",
+             "announcement_attachment",
+             "overview_attachment",
+             "url",
+             "google_drive",
+             "gmail_attachment"
+            ]
+           },
+           "threadId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{10,32}$"
+           },
+           "messageId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{10,32}$"
+           },
+           "part": {
+            "type": "string",
+            "pattern": "^\\d+(?:\\.\\d+)*$"
+           },
+           "orgUnitId": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+           },
+           "topicId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "assignmentId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "submissionId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "fileId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "entityId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "entityType": {
+            "type": "string",
+            "enum": [
+             "user",
+             "group"
+            ]
+           },
+           "announcementId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "url": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "source"
+          ],
+          "additionalProperties": false,
+          "description": "Copy a D2L, Drive or Gmail attachment read ref here. Use alone."
+         },
+         "driveUrl": {
+          "type": "string",
+          "minLength": 1,
+          "description": "File URL or ID from search_drive or list_drive_folder. Docs, Sheets and Slides export as PDF. Other files keep their format."
+         }
+        },
+        "additionalProperties": false
+       },
+       "maxItems": 10,
+       "description": "Use driveUrl or a local path per attachment."
+      }
+     },
+     "required": [
+      "to",
+      "subject",
+      "body"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "result": {
+       "type": "string",
+       "enum": [
+        "drafted",
+        "sent",
+        "upload_required"
+       ]
+      },
+      "status": {
+       "type": "string",
+       "enum": [
+        "sent",
+        "drafted",
+        "unverified",
+        "upload_required"
+       ]
+      },
+      "verify": {
+       "type": "object",
+       "properties": {
+        "tool": {
+         "type": "string"
+        },
+        "arguments": {
+         "type": "object",
+         "additionalProperties": {}
+        }
+       },
+       "required": [
+        "tool",
+        "arguments"
+       ],
+       "additionalProperties": false
+      },
+      "inSent": {
+       "type": "boolean"
+      },
+      "inDrafts": {
+       "type": "boolean"
+      },
+      "gmail": {
+       "type": "string"
+      },
+      "pending": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      },
+      "next": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "result"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+email"
+   ],
+   "tool": {
+    "name": "draft_email",
+    "description": "Write an email in the user's school Gmail and save it in Drafts without sending it, so they can review it (e.g. a message to a teacher about an assignment). Up to 50 recipients and 10 attachments. Returns whether Gmail shows it in Drafts. Prefer this over send_email unless the user asked to send.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Recipients: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "cc": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Cc: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "bcc": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Bcc: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "subject": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Subject line."
+      },
+      "body": {
+       "type": "string",
+       "minLength": 1,
+       "description": "The message, as plain text. Line breaks are kept; the Gmail signature stays below it."
+      },
+      "attachments": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string",
+          "description": "Path of a file on this machine."
+         },
+         "filename": {
+          "type": "string",
+          "description": "Optional attachment name for a path."
+         },
+         "read": {
+          "type": "object",
+          "properties": {
+           "source": {
+            "type": "string",
+            "enum": [
+             "topic",
+             "assignment_attachment",
+             "submission_file",
+             "feedback_file",
+             "announcement_attachment",
+             "overview_attachment",
+             "url",
+             "google_drive",
+             "gmail_attachment"
+            ]
+           },
+           "threadId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{10,32}$"
+           },
+           "messageId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{10,32}$"
+           },
+           "part": {
+            "type": "string",
+            "pattern": "^\\d+(?:\\.\\d+)*$"
+           },
+           "orgUnitId": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+           },
+           "topicId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "assignmentId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "submissionId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "fileId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "entityId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "entityType": {
+            "type": "string",
+            "enum": [
+             "user",
+             "group"
+            ]
+           },
+           "announcementId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "url": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "source"
+          ],
+          "additionalProperties": false,
+          "description": "Copy a D2L, Drive or Gmail attachment read ref here. Use alone."
+         },
+         "driveUrl": {
+          "type": "string",
+          "minLength": 1,
+          "description": "File URL or ID from search_drive or list_drive_folder. Docs, Sheets and Slides export as PDF. Other files keep their format."
+         }
+        },
+        "additionalProperties": false
+       },
+       "maxItems": 10,
+       "description": "Use driveUrl or a local path per attachment."
+      }
+     },
+     "required": [
+      "to",
+      "subject",
+      "body"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "result": {
+       "type": "string",
+       "enum": [
+        "drafted",
+        "sent",
+        "upload_required"
+       ]
+      },
+      "status": {
+       "type": "string",
+       "enum": [
+        "sent",
+        "drafted",
+        "unverified",
+        "upload_required"
+       ]
+      },
+      "verify": {
+       "type": "object",
+       "properties": {
+        "tool": {
+         "type": "string"
+        },
+        "arguments": {
+         "type": "object",
+         "additionalProperties": {}
+        }
+       },
+       "required": [
+        "tool",
+        "arguments"
+       ],
+       "additionalProperties": false
+      },
+      "inSent": {
+       "type": "boolean"
+      },
+      "inDrafts": {
+       "type": "boolean"
+      },
+      "gmail": {
+       "type": "string"
+      },
+      "pending": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      },
+      "next": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "result"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "public+email"
+   ],
+   "tool": {
+    "name": "draft_email",
+    "description": "Write an email in the user's school Gmail and save it in Drafts without sending it, so they can review it (e.g. a message to a teacher about an assignment). Up to 50 recipients and 10 attachments. Returns whether Gmail shows it in Drafts. Prefer this over send_email unless the user asked to send.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Recipients: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "cc": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Cc: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "bcc": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Bcc: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "subject": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Subject line."
+      },
+      "body": {
+       "type": "string",
+       "minLength": 1,
+       "description": "The message, as plain text. Line breaks are kept; the Gmail signature stays below it."
+      },
+      "attachments": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string",
+          "description": "Path of a file on this machine."
+         },
+         "filename": {
+          "type": "string",
+          "description": "Optional attachment name for a path."
+         },
+         "uploadId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Use alone after prepare_email_upload and successful PUT. Preferred for local files."
+         },
+         "read": {
+          "type": "object",
+          "properties": {
+           "source": {
+            "type": "string",
+            "enum": [
+             "topic",
+             "assignment_attachment",
+             "submission_file",
+             "feedback_file",
+             "announcement_attachment",
+             "overview_attachment",
+             "url",
+             "google_drive",
+             "gmail_attachment"
+            ]
+           },
+           "threadId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{10,32}$"
+           },
+           "messageId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{10,32}$"
+           },
+           "part": {
+            "type": "string",
+            "pattern": "^\\d+(?:\\.\\d+)*$"
+           },
+           "orgUnitId": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+           },
+           "topicId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "assignmentId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "submissionId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "fileId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "entityId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "entityType": {
+            "type": "string",
+            "enum": [
+             "user",
+             "group"
+            ]
+           },
+           "announcementId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "url": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "source"
+          ],
+          "additionalProperties": false,
+          "description": "Copy a D2L, Drive or Gmail attachment read ref here. Use alone."
+         },
+         "driveUrl": {
+          "type": "string",
+          "minLength": 1,
+          "description": "File URL or ID from search_drive or list_drive_folder. Docs, Sheets and Slides export as PDF. Other files keep their format."
+         }
+        },
+        "additionalProperties": false
+       },
+       "maxItems": 10,
+       "description": "Use {uploadId} after prepare_email_upload and a successful PUT, or {driveUrl} for a Drive file. A client path only requests upload instructions."
+      }
+     },
+     "required": [
+      "to",
+      "subject",
+      "body"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "result": {
+       "type": "string",
+       "enum": [
+        "drafted",
+        "sent",
+        "upload_required"
+       ]
+      },
+      "status": {
+       "type": "string",
+       "enum": [
+        "sent",
+        "drafted",
+        "unverified",
+        "upload_required"
+       ]
+      },
+      "verify": {
+       "type": "object",
+       "properties": {
+        "tool": {
+         "type": "string"
+        },
+        "arguments": {
+         "type": "object",
+         "additionalProperties": {}
+        }
+       },
+       "required": [
+        "tool",
+        "arguments"
+       ],
+       "additionalProperties": false
+      },
+      "inSent": {
+       "type": "boolean"
+      },
+      "inDrafts": {
+       "type": "boolean"
+      },
+      "gmail": {
+       "type": "string"
+      },
+      "pending": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      },
+      "next": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "result"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "email"
+   ],
+   "tool": {
+    "name": "draft_email",
+    "description": "Write an email in the user's school Gmail and save it in Drafts without sending it, so they can review it (e.g. a message to a teacher about an assignment). Up to 50 recipients and 10 attachments. Returns whether Gmail shows it in Drafts. Prefer this over send_email unless the user asked to send.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Recipients: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "cc": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Cc: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "bcc": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Bcc: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "subject": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Subject line."
+      },
+      "body": {
+       "type": "string",
+       "minLength": 1,
+       "description": "The message, as plain text. Line breaks are kept; the Gmail signature stays below it."
+      },
+      "attachments": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string",
+          "description": "Path of a file on this machine."
+         },
+         "filename": {
+          "type": "string",
+          "description": "Name to attach the file as (required with contentBase64; defaults to the path's name)."
+         },
+         "contentBase64": {
+          "type": "string",
+          "description": "The file's bytes, base64-encoded, instead of a path."
+         },
+         "read": {
+          "type": "object",
+          "properties": {
+           "source": {
+            "type": "string",
+            "enum": [
+             "topic",
+             "assignment_attachment",
+             "submission_file",
+             "feedback_file",
+             "announcement_attachment",
+             "overview_attachment",
+             "url",
+             "google_drive",
+             "gmail_attachment"
+            ]
+           },
+           "threadId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{10,32}$"
+           },
+           "messageId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{10,32}$"
+           },
+           "part": {
+            "type": "string",
+            "pattern": "^\\d+(?:\\.\\d+)*$"
+           },
+           "orgUnitId": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+           },
+           "topicId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "assignmentId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "submissionId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "fileId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "entityId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "entityType": {
+            "type": "string",
+            "enum": [
+             "user",
+             "group"
+            ]
+           },
+           "announcementId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "url": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "source"
+          ],
+          "additionalProperties": false,
+          "description": "Copy a D2L, Drive or Gmail attachment read ref here. Use alone."
+         },
+         "driveUrl": {
+          "type": "string",
+          "minLength": 1,
+          "description": "File URL or ID from search_drive or list_drive_folder. Docs, Sheets and Slides export as PDF. Other files keep their format."
+         }
+        },
+        "additionalProperties": false
+       },
+       "maxItems": 10,
+       "description": "Use driveUrl or filename + contentBase64 per attachment. Local paths are off."
+      }
+     },
+     "required": [
+      "to",
+      "subject",
+      "body"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "result": {
+       "type": "string",
+       "enum": [
+        "drafted",
+        "sent",
+        "upload_required"
+       ]
+      },
+      "status": {
+       "type": "string",
+       "enum": [
+        "sent",
+        "drafted",
+        "unverified",
+        "upload_required"
+       ]
+      },
+      "verify": {
+       "type": "object",
+       "properties": {
+        "tool": {
+         "type": "string"
+        },
+        "arguments": {
+         "type": "object",
+         "additionalProperties": {}
+        }
+       },
+       "required": [
+        "tool",
+        "arguments"
+       ],
+       "additionalProperties": false
+      },
+      "inSent": {
+       "type": "boolean"
+      },
+      "inDrafts": {
+       "type": "boolean"
+      },
+      "gmail": {
+       "type": "string"
+      },
+      "pending": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      },
+      "next": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "result"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+public+email"
+   ],
+   "tool": {
+    "name": "send_email",
+    "description": "Send an email from the user's school Gmail account. This really sends it and can't be undone, so only call it when the user has asked to send, after showing them the recipients, subject, body and attachments and getting their OK. If Gmail converts an attachment to Drive, Send may grant the sole recipient Viewer access to that file. A recipient given by name is filled in from contacts: look it up with find_contacts first and show the user the address. To let them review first, use draft_email. Returns whether the message shows in Sent; if it doesn't, don't send again without asking.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Recipients: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "cc": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Cc: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "bcc": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Bcc: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "subject": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Subject line."
+      },
+      "body": {
+       "type": "string",
+       "minLength": 1,
+       "description": "The message, as plain text. Line breaks are kept; the Gmail signature stays below it."
+      },
+      "attachments": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string",
+          "description": "Path of a file on this machine."
+         },
+         "filename": {
+          "type": "string",
+          "description": "Optional attachment name for a path."
+         },
+         "uploadId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Use alone after prepare_email_upload and successful PUT. Preferred for local files."
+         },
+         "read": {
+          "type": "object",
+          "properties": {
+           "source": {
+            "type": "string",
+            "enum": [
+             "topic",
+             "assignment_attachment",
+             "submission_file",
+             "feedback_file",
+             "announcement_attachment",
+             "overview_attachment",
+             "url",
+             "google_drive",
+             "gmail_attachment"
+            ]
+           },
+           "threadId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{10,32}$"
+           },
+           "messageId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{10,32}$"
+           },
+           "part": {
+            "type": "string",
+            "pattern": "^\\d+(?:\\.\\d+)*$"
+           },
+           "orgUnitId": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+           },
+           "topicId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "assignmentId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "submissionId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "fileId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "entityId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "entityType": {
+            "type": "string",
+            "enum": [
+             "user",
+             "group"
+            ]
+           },
+           "announcementId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "url": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "source"
+          ],
+          "additionalProperties": false,
+          "description": "Copy a D2L, Drive or Gmail attachment read ref here. Use alone."
+         },
+         "driveUrl": {
+          "type": "string",
+          "minLength": 1,
+          "description": "File URL or ID from search_drive or list_drive_folder. Docs, Sheets and Slides export as PDF. Other files keep their format."
+         }
+        },
+        "additionalProperties": false
+       },
+       "maxItems": 10,
+       "description": "Use driveUrl or a local path per attachment."
+      }
+     },
+     "required": [
+      "to",
+      "subject",
+      "body"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "result": {
+       "type": "string",
+       "enum": [
+        "drafted",
+        "sent",
+        "upload_required"
+       ]
+      },
+      "status": {
+       "type": "string",
+       "enum": [
+        "sent",
+        "drafted",
+        "unverified",
+        "upload_required"
+       ]
+      },
+      "verify": {
+       "type": "object",
+       "properties": {
+        "tool": {
+         "type": "string"
+        },
+        "arguments": {
+         "type": "object",
+         "additionalProperties": {}
+        }
+       },
+       "required": [
+        "tool",
+        "arguments"
+       ],
+       "additionalProperties": false
+      },
+      "inSent": {
+       "type": "boolean"
+      },
+      "inDrafts": {
+       "type": "boolean"
+      },
+      "gmail": {
+       "type": "string"
+      },
+      "pending": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      },
+      "next": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "result"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "local+email"
+   ],
+   "tool": {
+    "name": "send_email",
+    "description": "Send an email from the user's school Gmail account. This really sends it and can't be undone, so only call it when the user has asked to send, after showing them the recipients, subject, body and attachments and getting their OK. If Gmail converts an attachment to Drive, Send may grant the sole recipient Viewer access to that file. A recipient given by name is filled in from contacts: look it up with find_contacts first and show the user the address. To let them review first, use draft_email. Returns whether the message shows in Sent; if it doesn't, don't send again without asking.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Recipients: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "cc": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Cc: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "bcc": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Bcc: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "subject": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Subject line."
+      },
+      "body": {
+       "type": "string",
+       "minLength": 1,
+       "description": "The message, as plain text. Line breaks are kept; the Gmail signature stays below it."
+      },
+      "attachments": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string",
+          "description": "Path of a file on this machine."
+         },
+         "filename": {
+          "type": "string",
+          "description": "Optional attachment name for a path."
+         },
+         "read": {
+          "type": "object",
+          "properties": {
+           "source": {
+            "type": "string",
+            "enum": [
+             "topic",
+             "assignment_attachment",
+             "submission_file",
+             "feedback_file",
+             "announcement_attachment",
+             "overview_attachment",
+             "url",
+             "google_drive",
+             "gmail_attachment"
+            ]
+           },
+           "threadId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{10,32}$"
+           },
+           "messageId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{10,32}$"
+           },
+           "part": {
+            "type": "string",
+            "pattern": "^\\d+(?:\\.\\d+)*$"
+           },
+           "orgUnitId": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+           },
+           "topicId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "assignmentId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "submissionId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "fileId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "entityId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "entityType": {
+            "type": "string",
+            "enum": [
+             "user",
+             "group"
+            ]
+           },
+           "announcementId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "url": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "source"
+          ],
+          "additionalProperties": false,
+          "description": "Copy a D2L, Drive or Gmail attachment read ref here. Use alone."
+         },
+         "driveUrl": {
+          "type": "string",
+          "minLength": 1,
+          "description": "File URL or ID from search_drive or list_drive_folder. Docs, Sheets and Slides export as PDF. Other files keep their format."
+         }
+        },
+        "additionalProperties": false
+       },
+       "maxItems": 10,
+       "description": "Use driveUrl or a local path per attachment."
+      }
+     },
+     "required": [
+      "to",
+      "subject",
+      "body"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "result": {
+       "type": "string",
+       "enum": [
+        "drafted",
+        "sent",
+        "upload_required"
+       ]
+      },
+      "status": {
+       "type": "string",
+       "enum": [
+        "sent",
+        "drafted",
+        "unverified",
+        "upload_required"
+       ]
+      },
+      "verify": {
+       "type": "object",
+       "properties": {
+        "tool": {
+         "type": "string"
+        },
+        "arguments": {
+         "type": "object",
+         "additionalProperties": {}
+        }
+       },
+       "required": [
+        "tool",
+        "arguments"
+       ],
+       "additionalProperties": false
+      },
+      "inSent": {
+       "type": "boolean"
+      },
+      "inDrafts": {
+       "type": "boolean"
+      },
+      "gmail": {
+       "type": "string"
+      },
+      "pending": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      },
+      "next": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "result"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "public+email"
+   ],
+   "tool": {
+    "name": "send_email",
+    "description": "Send an email from the user's school Gmail account. This really sends it and can't be undone, so only call it when the user has asked to send, after showing them the recipients, subject, body and attachments and getting their OK. If Gmail converts an attachment to Drive, Send may grant the sole recipient Viewer access to that file. A recipient given by name is filled in from contacts: look it up with find_contacts first and show the user the address. To let them review first, use draft_email. Returns whether the message shows in Sent; if it doesn't, don't send again without asking.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Recipients: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "cc": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Cc: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "bcc": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Bcc: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "subject": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Subject line."
+      },
+      "body": {
+       "type": "string",
+       "minLength": 1,
+       "description": "The message, as plain text. Line breaks are kept; the Gmail signature stays below it."
+      },
+      "attachments": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string",
+          "description": "Path of a file on this machine."
+         },
+         "filename": {
+          "type": "string",
+          "description": "Optional attachment name for a path."
+         },
+         "uploadId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Use alone after prepare_email_upload and successful PUT. Preferred for local files."
+         },
+         "read": {
+          "type": "object",
+          "properties": {
+           "source": {
+            "type": "string",
+            "enum": [
+             "topic",
+             "assignment_attachment",
+             "submission_file",
+             "feedback_file",
+             "announcement_attachment",
+             "overview_attachment",
+             "url",
+             "google_drive",
+             "gmail_attachment"
+            ]
+           },
+           "threadId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{10,32}$"
+           },
+           "messageId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{10,32}$"
+           },
+           "part": {
+            "type": "string",
+            "pattern": "^\\d+(?:\\.\\d+)*$"
+           },
+           "orgUnitId": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+           },
+           "topicId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "assignmentId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "submissionId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "fileId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "entityId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "entityType": {
+            "type": "string",
+            "enum": [
+             "user",
+             "group"
+            ]
+           },
+           "announcementId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "url": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "source"
+          ],
+          "additionalProperties": false,
+          "description": "Copy a D2L, Drive or Gmail attachment read ref here. Use alone."
+         },
+         "driveUrl": {
+          "type": "string",
+          "minLength": 1,
+          "description": "File URL or ID from search_drive or list_drive_folder. Docs, Sheets and Slides export as PDF. Other files keep their format."
+         }
+        },
+        "additionalProperties": false
+       },
+       "maxItems": 10,
+       "description": "Use {uploadId} after prepare_email_upload and a successful PUT, or {driveUrl} for a Drive file. A client path only requests upload instructions."
+      }
+     },
+     "required": [
+      "to",
+      "subject",
+      "body"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "result": {
+       "type": "string",
+       "enum": [
+        "drafted",
+        "sent",
+        "upload_required"
+       ]
+      },
+      "status": {
+       "type": "string",
+       "enum": [
+        "sent",
+        "drafted",
+        "unverified",
+        "upload_required"
+       ]
+      },
+      "verify": {
+       "type": "object",
+       "properties": {
+        "tool": {
+         "type": "string"
+        },
+        "arguments": {
+         "type": "object",
+         "additionalProperties": {}
+        }
+       },
+       "required": [
+        "tool",
+        "arguments"
+       ],
+       "additionalProperties": false
+      },
+      "inSent": {
+       "type": "boolean"
+      },
+      "inDrafts": {
+       "type": "boolean"
+      },
+      "gmail": {
+       "type": "string"
+      },
+      "pending": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      },
+      "next": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "result"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  },
+  {
+   "settings": [
+    "email"
+   ],
+   "tool": {
+    "name": "send_email",
+    "description": "Send an email from the user's school Gmail account. This really sends it and can't be undone, so only call it when the user has asked to send, after showing them the recipients, subject, body and attachments and getting their OK. If Gmail converts an attachment to Drive, Send may grant the sole recipient Viewer access to that file. A recipient given by name is filled in from contacts: look it up with find_contacts first and show the user the address. To let them review first, use draft_email. Returns whether the message shows in Sent; if it doesn't, don't send again without asking.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Recipients: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "cc": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Cc: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "bcc": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Bcc: one address, a comma-separated list, or an array. \"Name <a@b.com>\" is fine, and a bare name (e.g. \"Kristy Miller\") is filled in from the school Gmail contacts when exactly one person matches."
+      },
+      "subject": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Subject line."
+      },
+      "body": {
+       "type": "string",
+       "minLength": 1,
+       "description": "The message, as plain text. Line breaks are kept; the Gmail signature stays below it."
+      },
+      "attachments": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string",
+          "description": "Path of a file on this machine."
+         },
+         "filename": {
+          "type": "string",
+          "description": "Name to attach the file as (required with contentBase64; defaults to the path's name)."
+         },
+         "contentBase64": {
+          "type": "string",
+          "description": "The file's bytes, base64-encoded, instead of a path."
+         },
+         "read": {
+          "type": "object",
+          "properties": {
+           "source": {
+            "type": "string",
+            "enum": [
+             "topic",
+             "assignment_attachment",
+             "submission_file",
+             "feedback_file",
+             "announcement_attachment",
+             "overview_attachment",
+             "url",
+             "google_drive",
+             "gmail_attachment"
+            ]
+           },
+           "threadId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{10,32}$"
+           },
+           "messageId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{10,32}$"
+           },
+           "part": {
+            "type": "string",
+            "pattern": "^\\d+(?:\\.\\d+)*$"
+           },
+           "orgUnitId": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+           },
+           "topicId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "assignmentId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "submissionId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "fileId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "entityId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "entityType": {
+            "type": "string",
+            "enum": [
+             "user",
+             "group"
+            ]
+           },
+           "announcementId": {
+            "$ref": "#/properties/attachments/items/properties/read/properties/orgUnitId"
+           },
+           "url": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "source"
+          ],
+          "additionalProperties": false,
+          "description": "Copy a D2L, Drive or Gmail attachment read ref here. Use alone."
+         },
+         "driveUrl": {
+          "type": "string",
+          "minLength": 1,
+          "description": "File URL or ID from search_drive or list_drive_folder. Docs, Sheets and Slides export as PDF. Other files keep their format."
+         }
+        },
+        "additionalProperties": false
+       },
+       "maxItems": 10,
+       "description": "Use driveUrl or filename + contentBase64 per attachment. Local paths are off."
+      }
+     },
+     "required": [
+      "to",
+      "subject",
+      "body"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "result": {
+       "type": "string",
+       "enum": [
+        "drafted",
+        "sent",
+        "upload_required"
+       ]
+      },
+      "status": {
+       "type": "string",
+       "enum": [
+        "sent",
+        "drafted",
+        "unverified",
+        "upload_required"
+       ]
+      },
+      "verify": {
+       "type": "object",
+       "properties": {
+        "tool": {
+         "type": "string"
+        },
+        "arguments": {
+         "type": "object",
+         "additionalProperties": {}
+        }
+       },
+       "required": [
+        "tool",
+        "arguments"
+       ],
+       "additionalProperties": false
+      },
+      "inSent": {
+       "type": "boolean"
+      },
+      "inDrafts": {
+       "type": "boolean"
+      },
+      "gmail": {
+       "type": "string"
+      },
+      "pending": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": {}
+       }
+      },
+      "next": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "result"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+     "readOnlyHint": false
+    }
+   }
+  }
+ ],
+ "prompts": [
+  {
+   "name": "assignment-guide",
+   "description": "Write a guide for one assignment from what Brightspace has on it.",
+   "arguments": [
+    {
+     "name": "course",
+     "description": "Course name, code or orgUnitId",
+     "required": true
+    },
+    {
+     "name": "assignment",
+     "description": "Assignment name or id",
+     "required": true
+    }
+   ]
+  },
+  {
+   "name": "study-guide",
+   "description": "Write a study guide for a test from the slides, documents and worksheets in the units it covers.",
+   "arguments": [
+    {
+     "name": "course",
+     "description": "Course name, code or orgUnitId",
+     "required": true
+    },
+    {
+     "name": "units",
+     "description": "The units, weeks or topics the test covers, e.g. \"Units 3-5\" or \"Weeks 1 to 6\"",
+     "required": true
+    },
+    {
+     "name": "test",
+     "description": "Which test, e.g. \"Midterm 2\" (optional)",
+     "required": false
+    }
+   ]
+  },
+  {
+   "name": "catch-up",
+   "description": "What changed in all my courses, and what is due soon.",
+   "arguments": [
+    {
+     "name": "since",
+     "description": "How far back, e.g. \"3d\" or a date (default 7 days)",
+     "required": false
+    }
+   ]
+  }
+ ],
+ "resourceTemplates": [
+  {
+   "name": "assignment-bundle",
+   "uriTemplate": "d2l://course/{orgUnitId}/assignment/{assignmentId}",
+   "description": "Everything about one assignment (instructions, rubric, files, related content, announcements, feedback)",
+   "mimeType": "text/markdown"
+  },
+  {
+   "name": "unit-materials",
+   "uriTemplate": "d2l://course/{orgUnitId}/module/{moduleId}",
+   "description": "The text of every file and page in a course module",
+   "mimeType": "text/markdown"
+  },
+  {
+   "name": "topic-file",
+   "uriTemplate": "d2l://course/{orgUnitId}/topic/{topicId}",
+   "description": "The text of one content file or page",
+   "mimeType": "text/plain"
+  }
+ ]
+}

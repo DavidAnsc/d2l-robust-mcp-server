@@ -312,3 +312,12 @@ describe('Google export downloads', () => {
     }
   });
 });
+
+### File passages, classlist and inbox
+
+- `search_file`: pass `read` (a file read ref), `query`, and optional `limit` (default 5, max 20). Searches extracted text for query words, ranked by word coverage. Excerpts include character offsets and read refs for `read_file`; scanned images need extracted/OCR text.
+- `get_classlist`: pass `orgUnitId`, optional `roleId`, `limit`, and `offset`. Returns visible member names, roles and emails; school privacy settings may hide fields or deny access.
+- `get_latest_inbox`: newest inbox conversations first, with optional `limit` (default 5), `offset`, and `gmailPage` (default 1).
+- `search_inbox`: the same compact fields and pagination, with a required Gmail `query`. Search stays within the inbox. Grouping characters `() {}` are unsupported; use `OR` or separate calls.
+
+Inbox results include sender addresses, subject, Gmail's displayed date, unread status, snippet and thread ID. Follow `nextOffset` within the current Gmail page, then `nextGmailPage` with offset 0. A null `nextGmailPage` marks the last Gmail page; totals cover the current Gmail page only. Conversations can move while new mail arrives. Use `read_email` with a thread ID for message contents. Both inbox tools are disabled with `D2L_EMAIL=off`.

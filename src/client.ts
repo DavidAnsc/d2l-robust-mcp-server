@@ -316,6 +316,10 @@ export class D2LClient {
     return this.getFile(`${le(orgUnitId)}/news/${newsItemId}/attachments/${fileId}`);
   }
 
+  getClasslist(orgUnitId: number) {
+    return this.getAllObjects(`${le(orgUnitId)}/classlist/paged/`);
+  }
+
   // User and enrollments
   /** A course offering's own record: its dates, active flag and semester. */
   getCourseOffering(orgUnitId: number) {

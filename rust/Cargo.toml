@@ -1,0 +1,34 @@
+[package]
+name = "d2l-mcp"
+version = "1.3.0"
+edition = "2024"
+publish = false
+
+[features]
+# For the comparison in scripts/compare: accept the made-up school's self-signed certificate.
+fake-school = []
+
+[dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+base64 = "0.22"
+futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tz-fat", "tzdb-zoneinfo", "tzdb-bundle-always", "perf-inline"] }
+libc = "0.2"
+pdfium-render = "0.9.8"
+percent-encoding = "2"
+quick-xml = "0.38"
+rand = "0.9"
+regex = "1"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "gzip", "brotli", "deflate"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sha1 = "0.10"
+sha2 = "0.10"
+thirtyfour = { version = "0.38.3", default-features = false, features = ["reqwest", "rustls", "manager", "cdp"] }
+tokio = { version = "1.55.0", features = ["macros", "rt", "net", "time", "io-std", "io-util", "signal", "process", "sync"] }
+url = "2"
+zip = { version = "5", default-features = false, features = ["deflate"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
