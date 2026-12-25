@@ -207,7 +207,8 @@ mod tests {
     assert!(restricted_target(Some("/etc/passwd"), root()).is_err());
     assert!(restricted_target(Some("/tmp/d2l-none-more/x"), root()).is_err());
     let target: Target = restricted_target(Some("a/b.pdf"), root()).unwrap().unwrap();
-    assert_eq!(target.dir, Path::new("/tmp/d2l-none/a"));
+    // Windows adds the drive letter.
+    assert_eq!(target.dir, std::path::absolute("/tmp/d2l-none/a").unwrap());
   }
 
   #[test]
