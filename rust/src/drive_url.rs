@@ -312,4 +312,63 @@ mod tests {
     );
     assert_eq!(kind("abcdefghijk"), ("unknown".into(), id));
   }
+
+  #[test]
+  fn asks_for_formats_the_extractor_reads() {
+    let url = |kind: &str, purpose: Purpose| {
+      export_url(&DriveRef::new(kind, "abcdefghijk"), purpose).map(|(url, _)| url)
+    };
+    for (kind, path) in [
+      ("document", "document/d/abcdefghijk/export?format=docx"),
+      (
+        "spreadsheets",
+        "spreadsheets/d/abcdefghijk/export?format=xlsx",
+      ),
+      ("presentation", "presentation/d/abcdefghijk/export/pptx"),
+    ] {
+      assert_eq!(
+        url(kind, Purpose::Text),
+        Some(format!("https://docs.google.com/{path}"))
+      );
+    }
+    assert_eq!(
+      url("presentation", Purpose::Pictures).as_deref(),
+      Some("https://docs.google.com/presentation/d/abcdefghijk/export/pdf")
+    );
+    assert_eq!(url("folder", Purpose::Text), None);
+  }
+
+  #[test]
+  fn reads_a_folder_page() {
+    let (title, entries) =
+      parse_folder_view(include_str!("../tests/fixtures/drive/folderview.html"));
+    assert_eq!(title, "SNC2D Handouts");
+    let found: Vec<(&str, &str)> = entries
+      .iter()
+      .map(|e| (e.str("title"), e.str("kind")))
+      .collect();
+    assert_eq!(
+      found,
+      [
+        ("Chemistry Lab & Safety", "document"),
+        ("Periodic table.pdf", "file"),
+        ("Unit 2", "folder"),
+      ]
+    );
+  }
+
+  #[test]
+  fn reads_search_answers_plain_and_batched() {
+    let json: &str = r#"{"kind":"drive#fileList","items":[{"id":"abcdefghijk","title":"Lab report","mimeType":"application/vnd.google-apps.document","ownerNames":["A Teacher"]}]}"#;
+    let batch: String = format!(
+      "--b\r\nContent-Type: application/http\r\n\r\nHTTP/1.1 200 OK\r\n\r\n{json}\r\n--b--"
+    );
+    for body in [json, &batch] {
+      let found: Vec<Obj> = parse_search_response(body);
+      assert_eq!(found.len(), 1);
+      assert_eq!(found[0].str("title"), "Lab report");
+      assert_eq!(found[0].str("kind"), "document");
+    }
+    assert!(parse_search_response("not json").is_empty());
+  }
 }

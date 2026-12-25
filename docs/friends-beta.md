@@ -8,7 +8,7 @@ Start with one local install per person. The current HTTP server uses a single s
 
 1. **Make the first install read-only for school accounts.** The README opens with “read-only,” but the server registers assignment submission and enables email by default. Give the starter configuration separate switches for email and submission, both off. Show which actions are enabled at setup and make the README match. Verify disabled tools are absent from the client's tool list.
 2. **Walk through setup once.** Ask for the school's Brightspace address, open Chrome for sign-in, then show the detected courses and timezone. Let students uncheck old courses using the existing active-course override. Generate a client configuration they can copy. Finish with a live query for this week's deadlines.
-3. **Make support easy.** Add a `doctor` command that checks Node, Chrome, the saved login and course access. Give one next step for each failure. Include a shareable report with only versions, check results and error codes. Keep names, course titles, paths, cookies and tokens out.
+3. **Make support easy.** Add a `doctor` command that checks Chrome, the saved login and course access. Give one next step for each failure. Include a shareable report with only versions, check results and error codes. Keep names, course titles, paths, cookies and tokens out.
 
 ## Build first — a weekly work list
 

@@ -3,8 +3,7 @@
 //! Chrome drops session cookies (ones with no expiry date) when the profile is closed, and
 //! Brightspace's login cookies are session cookies on many sites. So the cookies are saved after
 //! every successful login check, and any that Chrome dropped are put back when the profile is
-//! opened again. The file also records which D2L_HOST the login was for (see config.rs). The
-//! TypeScript tools read and write the same file.
+//! opened again. The file also records which D2L_HOST the login was for (see config.rs).
 use std::collections::HashSet;
 
 use serde_json::Value;

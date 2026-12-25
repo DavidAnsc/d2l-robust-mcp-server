@@ -1,6 +1,5 @@
 //! What the tool modules share: the course parameter, read refs, paging, lookups that may fail,
-//! and the table of tools. Names, descriptions and schemas come from catalog.json (recorded
-//! from the TypeScript server by scripts/record-tools.mjs), so they are exactly the same.
+//! and the table of tools. Names, descriptions and schemas come from catalog.json.
 use std::{
   collections::VecDeque,
   future::Future,

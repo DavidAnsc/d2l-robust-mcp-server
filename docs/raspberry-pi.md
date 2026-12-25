@@ -27,16 +27,24 @@ find.
 Raspberry Pi 4 or 5, 2 GB RAM or more, 64-bit Raspberry Pi OS Lite (Bookworm or later).
 
 ```bash
-# Node.js LTS (NodeSource, or your preferred method)
-curl -fsSL https://deb.nodesource.com/setup_lts.x | sudo -E bash -
-sudo apt-get install -y nodejs
-
-# As the user the service will run as (here: pi), not root
-git clone https://github.com/DavidAnsc/d2l-robust-mcp-server.git ~/d2l-robust-mcp-server
-cd ~/d2l-robust-mcp-server
-npm ci                                               # installs and builds
+sudo apt-get install -y git build-essential cmake    # to build it
 sudo apt-get install -y chromium chromium-driver     # the browser and the matching chromedriver
+curl --proto '=https' -sSf https://sh.rustup.rs | sh # Rust; then open a new shell
+
+git clone https://github.com/DavidAnsc/d2l-robust-mcp-server.git ~/d2l-robust-mcp-server
+cd ~/d2l-robust-mcp-server/rust
+cargo build --release --locked
+
+# The programs, and PDFium beside them for reading PDFs
+sudo mkdir -p /opt/d2l-mcp-rust
+sudo cp target/release/d2l-mcp target/release/d2l-mcp-auth target/release/d2l-mcp-sync /opt/d2l-mcp-rust/
+curl -L https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8230/pdfium-linux-arm64.tgz \
+  | sudo tar -xz -C /opt/d2l-mcp-rust --strip-components=1 lib/libpdfium.so
+sudo ln -s /opt/d2l-mcp-rust/d2l-mcp-auth /opt/d2l-mcp-rust/d2l-mcp-sync /usr/local/bin/
 ```
+
+The build is slow on a Pi. You can build on any other 64-bit ARM Linux instead (for example the
+`rust:1-bookworm` container on an Apple silicon Mac) and copy the files over.
 
 Optional but worthwhile for study guides: the programs that read old Office files, render
 pages as pictures and OCR scanned PDFs (about 400 MB; skip any you don't need):
@@ -45,9 +53,8 @@ pages as pictures and OCR scanned PDFs (about 400 MB; skip any you don't need):
 sudo apt-get install -y poppler-utils tesseract-ocr libreoffice-core libreoffice-writer libreoffice-impress libreoffice-calc
 ```
 
-Install as the service user, not with `sudo npm install -g`. The server drives the system
-Chromium with Selenium WebDriver. Selenium Manager has no downloads for ARM Linux, so on a Pi it
-uses the system chromedriver at `/usr/bin/chromedriver` (from `chromium-driver`, which apt keeps
+The server drives the system Chromium. There are no chromedriver downloads for ARM Linux, so on
+a Pi it uses the system chromedriver at `/usr/bin/chromedriver` (from `chromium-driver`, which apt keeps
 at the same version as `chromium`). If Chromium is somewhere else, set
 `D2L_BROWSER_PATH=/usr/bin/chromium` (and `D2L_CHROMEDRIVER_PATH` for the driver).
 
@@ -60,7 +67,7 @@ sudo cp deploy/systemd/d2l-mcp.env.example /etc/d2l-mcp.env
 sudo chmod 600 /etc/d2l-mcp.env
 openssl rand -hex 32                       # copy this: it is your D2L_HTTP_TOKEN
 sudo nano /etc/d2l-mcp.env                 # set D2L_HOST, D2L_HTTP_TOKEN, D2L_TIMEZONE
-sudo systemctl edit d2l-mcp.service        # only if your user is not "pi": set User= and the ExecStart= path
+sudo systemctl edit d2l-mcp.service        # only if your user is not "pi": set User=
 sudo systemctl daemon-reload
 sudo systemctl enable --now d2l-mcp.service d2l-mcp-keepalive.timer
 journalctl -u d2l-mcp -f
@@ -221,8 +228,8 @@ both copies.
 | `D2L_HTTP_ENABLE_DOWNLOAD` | `false` | Expose `download_file`, which writes files on the Pi |
 | `D2L_NOTIFY_URL` | none | POST a message here when the login expires (e.g. an ntfy.sh topic) |
 | `D2L_MAX_FILE_MB` | `50` | Largest file `read_file` will fetch |
-| `D2L_BROWSER_PATH` | Google Chrome in `/Applications` on macOS if installed, else whatever Selenium Manager finds | Another Chrome or Chromium to use, e.g. `/usr/bin/chromium` |
-| `D2L_CHROMEDRIVER_PATH` | `/usr/bin/chromedriver` on Linux on ARM (Raspberry Pi) if installed, else fetched by Selenium Manager | The chromedriver to drive the browser with; it must match the browser's version |
+| `D2L_BROWSER_PATH` | Google Chrome in `/Applications` on macOS if installed, else the Chrome installed in the usual place | Another Chrome or Chromium to use, e.g. `/usr/bin/chromium` |
+| `D2L_CHROMEDRIVER_PATH` | `/usr/bin/chromedriver` on Linux on ARM (Raspberry Pi) if installed, else the matching one is downloaded | The chromedriver to drive the browser with; it must match the browser's version |
 | `D2L_BROWSER_ARGS` | none | Extra Chrome flags, space-separated; quote a value with spaces, e.g. `--proxy-server=http://proxy:3128` |
 | `D2L_DOWNLOAD_DIR` | none | When set, `download_file` only writes inside this folder |
 | `D2L_OAUTH` | `false` | Offer OAuth sign-in (for claude.ai connectors); needs `D2L_PUBLIC_URL` |

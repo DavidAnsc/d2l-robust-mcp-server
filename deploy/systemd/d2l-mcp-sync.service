@@ -10,7 +10,7 @@ Type=oneshot
 # Same user as d2l-mcp.service (change both together).
 User=pi
 EnvironmentFile=/etc/d2l-mcp.env
-ExecStart=/usr/bin/node /home/pi/d2l-robust-mcp-server/dist/sync-cli.js
+ExecStart=/opt/d2l-mcp-rust/d2l-mcp-sync
 # Exit code 2 means the login expired: shown as failed in systemctl status.
 Nice=10
 UMask=0077

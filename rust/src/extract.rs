@@ -820,6 +820,8 @@ pub async fn page_pictures(
 
 #[cfg(test)]
 mod tests {
+  use std::io::Write;
+
   use super::*;
 
   #[test]
@@ -853,5 +855,95 @@ mod tests {
     assert_eq!(extension("a/b.tar.gz"), ".gz");
     assert_eq!(extension(".bashrc"), "");
     assert_eq!(extension("none"), "");
+  }
+
+  async fn read(data: &[u8], filename: &str) -> Extracted {
+    extract_file(data.to_vec(), filename, "").await
+  }
+
+  fn zipped(files: &[(&str, &str)]) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, text) in files {
+      zip
+        .start_file(*name, zip::write::SimpleFileOptions::default())
+        .unwrap();
+      zip.write_all(text.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+  }
+
+  #[tokio::test]
+  async fn reads_slides_in_order_with_notes() {
+    // No usable name or type: found by looking inside the zip.
+    let file: Extracted = read(include_bytes!("../tests/fixtures/files/lec.pptx"), "file").await;
+    assert_eq!((&*file.kind, file.parts), ("pptx", Some(3)));
+    assert!(file.text.find("Slide 1") < file.text.find("Slide 3"));
+    assert!(file.text.contains("Kirchhoff's law & point 2"));
+    assert!(
+      file
+        .text
+        .contains("[Speaker notes]\nRemember to explain example 2")
+    );
+  }
+
+  #[tokio::test]
+  async fn reads_word_documents() {
+    let file: Extracted = read(include_bytes!("../tests/fixtures/files/a2.docx"), "a2.docx").await;
+    assert_eq!(file.kind, "docx");
+    assert!(
+      file
+        .text
+        .contains("Write 500 words on <circuits> & \"loops\".")
+    );
+  }
+
+  #[tokio::test]
+  async fn reads_every_sheet_keeping_columns() {
+    let file: Extracted = read(include_bytes!("../tests/fixtures/files/g.xlsx"), "g.xlsx").await;
+    assert_eq!((&*file.kind, file.parts), ("xlsx", Some(2)));
+    assert!(
+      file
+        .text
+        .contains("--- Sheet: Marks ---\nName\tScore\nQuiz 1\t8.5")
+    );
+    assert!(file.text.contains("\t\t\tfar cell"));
+    assert!(file.text.contains("--- Sheet: Other ---"));
+  }
+
+  #[tokio::test]
+  async fn reads_the_files_in_a_zip() {
+    let data: Vec<u8> = zipped(&[
+      ("handout/readme.txt", "Start with question 1."),
+      ("handout/page.html", "<h1>Part B</h1>"),
+      ("handout/style.css", "body{}"),
+    ]);
+    let file: Extracted = read(&data, "bundle.zip").await;
+    assert_eq!(file.kind, "zip");
+    assert!(file.text.contains("Zip archive with 3 files"));
+    assert!(
+      file
+        .text
+        .contains("=== handout/readme.txt ===\nStart with question 1.")
+    );
+    assert!(file.text.contains("# Part B"));
+    assert!(!file.text.contains("=== handout/style.css"));
+
+    let scorm: Vec<u8> = zipped(&[
+      ("imsmanifest.xml", "<manifest/>"),
+      ("index.html", "<p>Overview</p>"),
+    ]);
+    let file: Extracted = read(&scorm, "pkg.zip").await;
+    assert!(file.text.starts_with("SCORM package") && file.text.contains("Overview"));
+  }
+
+  #[test]
+  fn tells_kinds_apart() {
+    assert_eq!(
+      detect_kind(b"%PDF-1.7", "download", "application/octet-stream"),
+      "pdf"
+    );
+    assert_eq!(detect_kind(b"<p>", "x", "text/html; charset=utf-8"), "html");
+    assert_eq!(detect_kind(b"a,b", "marks.csv", ""), "text");
+    assert_eq!(detect_kind(b"", "diagram.PNG", ""), "image");
   }
 }

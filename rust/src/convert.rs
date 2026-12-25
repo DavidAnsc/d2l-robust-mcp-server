@@ -7,7 +7,6 @@
 use std::{
   collections::HashMap,
   fs,
-  os::unix::fs::DirBuilderExt,
   path::{Path, PathBuf},
   sync::{LazyLock, Mutex},
   time::Duration,
@@ -16,7 +15,7 @@ use std::{
 use rand::Rng;
 use tokio::process::Command;
 
-use crate::{error::Result, extract::extension, js::trim, re};
+use crate::{cache::private_dir_builder, error::Result, extract::extension, js::trim, re};
 
 pub const TIMEOUT: Duration = Duration::from_secs(180);
 
@@ -27,7 +26,7 @@ impl TempDir {
   pub fn new(prefix: &str) -> Result<Self> {
     let name: String = format!("{prefix}{:016x}", rand::rng().random::<u64>());
     let path: PathBuf = std::env::temp_dir().join(name);
-    fs::DirBuilder::new().mode(0o700).create(&path)?;
+    private_dir_builder().create(&path)?;
     Ok(Self(path))
   }
 

@@ -9,13 +9,12 @@ use crate::{
 };
 
 fn build(redirects: Policy) -> Client {
-  let builder = Client::builder()
+  Client::builder()
     .user_agent("node")
     .redirect(redirects)
-    .read_timeout(Duration::from_secs(300));
-  #[cfg(feature = "fake-school")]
-  let builder = builder.tls_danger_accept_invalid_certs(true);
-  builder.build().expect("the HTTP client starts")
+    .read_timeout(Duration::from_secs(300))
+    .build()
+    .expect("the HTTP client starts")
 }
 
 /// Follows redirects; never sends the browser's cookies.
