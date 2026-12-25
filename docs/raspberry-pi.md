@@ -32,7 +32,7 @@ sudo apt-get install -y chromium chromium-driver     # the browser and the match
 curl --proto '=https' -sSf https://sh.rustup.rs | sh # Rust; then open a new shell
 
 git clone https://github.com/DavidAnsc/d2l-robust-mcp-server.git ~/d2l-robust-mcp-server
-cd ~/d2l-robust-mcp-server/rust
+cd ~/d2l-robust-mcp-server
 cargo build --release --locked
 
 # The programs, and PDFium beside them for reading PDFs

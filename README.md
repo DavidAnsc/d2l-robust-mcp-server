@@ -450,21 +450,19 @@ or its subdomains.
 ## Development
 
 ```bash
-cd rust
 cargo test       # no network or browser needed; set PDFIUM_LIB to include the PDF test
 cargo clippy --all-targets
 cargo build --release
 ```
 
 ```
-rust/
-  src/lib.rs           the three programs' shared start; stdio
-  src/main.rs, bin/    the programs themselves, a few lines each
-  src/auth_cli.rs      d2l-mcp-auth
-  src/sync_cli.rs      d2l-mcp-sync: Markdown copy of each course
-  src/catalog.json     every tool's name, description and schema, and the prompts
-  src/tools/           what the tools do, one module per area
-  tests/programs.rs    runs the built programs
+src/lib.rs           the three programs' shared start; stdio
+src/main.rs, bin/    the programs themselves, a few lines each
+src/auth_cli.rs      d2l-mcp-auth
+src/sync_cli.rs      d2l-mcp-sync: Markdown copy of each course
+src/catalog.json     every tool's name, description and schema, and the prompts
+src/tools/           what the tools do, one module per area
+tests/programs.rs    runs the built programs
 ```
 
 [CLAUDE.md](CLAUDE.md) has the full source map and how to add a tool.

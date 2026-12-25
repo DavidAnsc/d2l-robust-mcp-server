@@ -1,12 +1,12 @@
 # AGENTS.md
 
-An MCP server for D2L Brightspace, written in Rust (the crate is in `rust/`). It reads a student's courses: content, assignments, grades, announcements, quizzes, files and Google Drive links. It can also submit files to an assignment, and draft or send email from the school Gmail. It logs in by driving a real Chrome over WebDriver and reusing that browser's session, so it needs no API keys. It runs over stdio for local clients, or over streamable HTTP (optionally behind OAuth) on a server such as a Raspberry Pi.
+An MCP server for D2L Brightspace, written in Rust. It reads a student's courses: content, assignments, grades, announcements, quizzes, files and Google Drive links. It can also submit files to an assignment, and draft or send email from the school Gmail. It logs in by driving a real Chrome over WebDriver and reusing that browser's session, so it needs no API keys. It runs over stdio for local clients, or over streamable HTTP (optionally behind OAuth) on a server such as a Raspberry Pi.
 
 User-facing setup and every environment variable are documented in [README.md](README.md). Raspberry Pi deployment is in [docs/raspberry-pi.md](docs/raspberry-pi.md), with systemd units in `deploy/systemd/`.
 
 ## Commands
 
-Run these in `rust/`:
+Run these in the repository root:
 
 ```bash
 cargo test                       # unit tests and tests/programs.rs (never launches a browser)
@@ -39,7 +39,7 @@ All three are the same library started differently (`lib.rs`: `start(Program::�
 
 ## Source map
 
-Infrastructure (`rust/src/`):
+Infrastructure (`src/`):
 - `config.rs`: every environment variable, read when used. Add new settings here.
 - `error.rs`: the one error type and its kinds; `bail!`.
 - `js.rs`: `Obj`, the `obj!` and `re!` macros, loose JSON reading (`.str()`, `.list()`…), and the JavaScript behaviours that clients of the earlier TypeScript version rely on (UTF-16 offsets, number formatting, dates).
@@ -56,7 +56,7 @@ Infrastructure (`rust/src/`):
 - `prompts.rs`: MCP prompts and `d2l://` resources.
 - `catalog.json`: every tool's name, description and schemas, with the settings it is offered under, plus the prompts. `instructions.txt`: what every client is told about the tools on connecting.
 
-Tools (`rust/src/tools/`):
+Tools (`src/tools/`):
 - `mod.rs`: `call` (tool name → function), `course_id`, paging (`page`, `paged_document`), `tolerant`, and **read refs**, the `{ source, ...ids }` objects every listing returns and `read_file`/`read_files` accept. Always build them with the helpers here (`topic_read_ref`, `assignment_attachment_ref`…), never by hand.
 - `read.rs`: `read_file`, `read_files`, `search_file` and `load_file` (download + extract, with an in-memory cache and the disk cache).
 - Everything else is one module per area: `dropbox` (assignments + submit), `content` (outline, grades, announcements, calendar, classlist), `study` (unit listings, `find_related`, the full bundles used by sync), `coursework` (quizzes, discussions, grade breakdown, overview, checklists), `across` (active courses, whats_new, search), `workflows` (dashboard and the other combined lookups), `drive`, `export` and `upload` (short-lived file links), `gmail` (contacts, draft, send, reply), `mailbox` (reading mail), `interactive` (SCORM), `files` (download_file), `session`.
@@ -69,7 +69,7 @@ Tools (`rust/src/tools/`):
 - Return `to_json(...)` for structured data, Markdown for documents, or `Output::Content` for images.
 - Anything readable in the output gets a `read` ref. A new read source means touching the schemas in `catalog.json`, the helpers in `tools/mod.rs`, and `download()` in `read.rs`.
 - Wrap optional sub-lookups in `tolerant()` so one blocked API area doesn't sink the answer. It still passes on an expired login.
-- Unit tests sit at the bottom of each module and use `rust/tests/fixtures/`. `tests/programs.rs` runs the built programs.
+- Unit tests sit at the bottom of each module and use `tests/fixtures/`. `tests/programs.rs` runs the built programs.
 
 ## Invariants
 

@@ -20,7 +20,6 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: rust
     steps:
       - uses: actions/checkout@v4
       - run: rustup update stable && rustup default stable
@@ -30,4 +29,4 @@ jobs:
       # The tests don't launch a browser.
       - run: cargo test --locked
         env:
-          PDFIUM_LIB: ${{ github.workspace }}/rust/pdfium/${{ matrix.library }}
+          PDFIUM_LIB: ${{ github.workspace }}/pdfium/${{ matrix.library }}
