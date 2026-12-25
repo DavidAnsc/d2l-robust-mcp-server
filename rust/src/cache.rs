@@ -7,7 +7,6 @@
 use std::{
   fs::{self, File, OpenOptions},
   io::Write,
-  os::unix::fs::{DirBuilderExt, OpenOptionsExt},
   path::{Path, PathBuf},
   sync::atomic::{AtomicUsize, Ordering},
   time::SystemTime,
@@ -23,8 +22,8 @@ use crate::{
   obj,
 };
 
-/// Bump when extraction changes, so old text is re-read. The "r" keeps this server's entries
-/// apart from the TypeScript server's, whose PDF text differs slightly.
+/// Bump when extraction changes, so old text is re-read. The "r" keeps entries apart
+/// from the ones an earlier TypeScript version left, whose PDF text differs slightly.
 const EXTRACT_VERSION: &str = "r1";
 
 pub struct CachedFile {
@@ -45,22 +44,29 @@ fn entry_path(dir: &Path, key: &str, stamp: &str) -> PathBuf {
 
 /// Write a file only this user can read, replacing any old one.
 pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
-  let mut file: File = OpenOptions::new()
-    .write(true)
-    .create(true)
-    .truncate(true)
-    .mode(0o600)
-    .open(path)?;
+  let mut options: OpenOptions = OpenOptions::new();
+  options.write(true).create(true).truncate(true);
+  // On Windows a new file takes its folder's permissions instead.
+  #[cfg(unix)]
+  std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+  let mut file: File = options.open(path)?;
   // An existing file keeps its old permissions, so set them again.
+  #[cfg(unix)]
   file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
   file.write_all(data)
 }
 
 pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
-  fs::DirBuilder::new()
-    .recursive(true)
-    .mode(0o700)
-    .create(path)
+  private_dir_builder().recursive(true).create(path)
+}
+
+/// Makes folders only this user can open (on Windows, with the parent folder's permissions).
+pub fn private_dir_builder() -> fs::DirBuilder {
+  #[allow(unused_mut)]
+  let mut builder: fs::DirBuilder = fs::DirBuilder::new();
+  #[cfg(unix)]
+  std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+  builder
 }
 
 pub fn get(key: &str, stamp: &str) -> Option<CachedFile> {

@@ -427,6 +427,10 @@ pub fn marshal_topic(t: &Value) -> Value {
 
 #[cfg(test)]
 mod tests {
+  use serde_json::json;
+
+  use crate::js::parse_json;
+
   use super::*;
 
   #[test]
@@ -443,5 +447,100 @@ mod tests {
       strip_html("<p>a&nbsp;&amp;lt; b</p>\r\n\r\n\r\n\r\nc "),
       "a < b\n\nc"
     );
+  }
+
+  fn fixture(text: &str) -> Value {
+    parse_json(text).unwrap()
+  }
+
+  #[test]
+  fn empty_fields_are_left_out_but_zero_and_false_stay() {
+    let fields: Obj =
+      obj! { "a": 0, "b": false, "c": "", "d": Value::Null, "e": Vec::<Value>::new(), "f": "x" };
+    assert_eq!(
+      remove_empty(fields),
+      json!({ "a": 0, "b": false, "f": "x" })
+    );
+  }
+
+  #[test]
+  fn trims_grades() {
+    let raw: Value = fixture(include_str!("../tests/fixtures/grades.json"));
+    let grades: Vec<Value> = raw.as_array().unwrap().iter().map(marshal_grade).collect();
+    assert_eq!(grades[0].str("name"), "Weekly Report");
+    assert_eq!(grades[0].str("score"), "10/10");
+    assert_eq!(grades[0].str("percentage"), "100 %");
+    assert!(grades[0].at("feedback").is_null());
+    assert_eq!(grades[1].str("feedback"), "Good work!");
+    assert!(grades[2].at("score").is_null());
+  }
+
+  #[test]
+  fn trims_announcements() {
+    let raw: Value = fixture(include_str!("../tests/fixtures/announcements.json"));
+    let first: Value = marshal_announcement(&raw[0]);
+    assert_eq!(first.int("id"), Some(118_403));
+    assert!(first.str("body").contains("Technology Report") && !first.str("body").contains('<'));
+    assert_eq!(
+      marshal_announcement(&raw[1]).at("attachments"),
+      &json!([{ "fileId": 55501, "name": "syllabus.pdf", "size": "100.0 KB" }])
+    );
+  }
+
+  #[test]
+  fn trims_calendar_events() {
+    let raw: Value = fixture(include_str!("../tests/fixtures/calendar.json"));
+    let events: &Vec<Value> = raw.as_array().or(raw.at("Objects").as_array()).unwrap();
+    let first: Value = marshal_calendar_event(&events[0]);
+    assert_eq!(first.str("type"), "assignment");
+    assert_eq!(first.int("assignmentId"), Some(37_826));
+    let second: Value = marshal_calendar_event(&events[1]);
+    assert_eq!(second.str("type"), "quiz");
+    assert!(second.str("submitUrl").contains("quiz_summary"));
+  }
+
+  #[test]
+  fn keeps_only_courses() {
+    let raw: Value = fixture(include_str!("../tests/fixtures/enrollments.json"));
+    let items: &Vec<Value> = raw.as_array().or(raw.at("Items").as_array()).unwrap();
+    let courses: Vec<Value> = marshal_enrollments(items);
+    assert_eq!(courses.len(), 1);
+    assert_eq!(courses[0].int("id"), Some(68_929));
+    assert_eq!(courses[0].str("code"), "CS4444_SEM1_2025_6");
+  }
+
+  #[test]
+  fn trims_assignments() {
+    let raw: Value = fixture(include_str!("../tests/fixtures/assignments.json"));
+    let first: Value = marshal_assignment(&raw[0]);
+    assert_eq!(first.int("points"), Some(10));
+    assert_eq!(first.str("allowedFileTypes"), ".docx");
+    assert_eq!(
+      first.str("instructions"),
+      "Submit your weekly report in .docx format."
+    );
+    let second: Value = marshal_assignment(&raw[1]);
+    assert_eq!(second.at("attachments")[0].int("fileId"), Some(55_502));
+    assert_eq!(second.at("links")[0].str("name"), "Citation Guide");
+    assert_eq!(second.str("allowedFileTypes"), "any");
+  }
+
+  #[test]
+  fn shows_the_newest_attempt_first() {
+    let raw: Value = fixture(include_str!("../tests/fixtures/submissions.json"));
+    let s: Value = marshal_submission(&raw[0]);
+    assert_eq!(s.int("submissionId"), Some(766_506));
+    assert_eq!(s.int("grade"), Some(45));
+    assert_eq!(s.str("feedback"), "Excellent work on the analysis!");
+    assert_eq!(
+      s.at("files"),
+      &json!([{ "fileId": 3_605_044, "name": "TechnologyAnalysis.pdf", "size": "1.9 MB" }])
+    );
+    assert_eq!(
+      s.at("earlierAttempts")[0].int("submissionId"),
+      Some(766_400)
+    );
+    assert_eq!(s.at("feedbackFiles")[0].int("fileId"), Some(3_605_100));
+    assert_eq!(s.int("entityId"), Some(45_760));
   }
 }

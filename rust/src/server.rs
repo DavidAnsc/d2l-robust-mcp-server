@@ -1,5 +1,5 @@
 //! The MCP server: answers JSON-RPC messages, whichever way they arrive (http.rs, or stdio in
-//! main.rs). Tools are listed exactly as recorded in catalog.json, and a failed tool call
+//! lib.rs). Tools are listed exactly as recorded in catalog.json, and a failed tool call
 //! becomes an error result with a fixed code and what to do next.
 use std::{
   fmt,

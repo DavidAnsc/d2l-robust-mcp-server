@@ -1,0 +1,40 @@
+name: Build release archives
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, name: mac-arm64, library: lib/libpdfium.dylib }
+          - { os: windows-latest, name: win-x64, library: bin/pdfium.dll, exe: .exe }
+          # The oldest images there are, so the programs run on Debian 12 (Raspberry Pi OS) too.
+          - { os: ubuntu-22.04, name: linux-x64, library: lib/libpdfium.so }
+          - { os: ubuntu-22.04-arm, name: linux-arm64, library: lib/libpdfium.so }
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable && rustup default stable
+      - run: cargo build --release --locked
+      - run: |
+          mkdir pdfium d2l-mcp
+          curl -fsSL "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8230/pdfium-${{ matrix.name }}.tgz" | tar -xz -C pdfium
+          cp "pdfium/${{ matrix.library }}" d2l-mcp/
+          cp pdfium/LICENSE d2l-mcp/PDFium-LICENSE
+          for program in d2l-mcp d2l-mcp-auth d2l-mcp-sync; do
+            cp "target/release/$program${{ matrix.exe }}" d2l-mcp/
+          done
+          tar -czf "d2l-mcp-${{ matrix.name }}.tar.gz" d2l-mcp
+          gh release upload "$GITHUB_REF_NAME" "d2l-mcp-${{ matrix.name }}.tar.gz" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}

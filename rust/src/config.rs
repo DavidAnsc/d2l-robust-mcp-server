@@ -276,6 +276,11 @@ pub fn cache_dir() -> Option<PathBuf> {
   (!off).then(|| var("D2L_CACHE_DIR").map_or_else(|| home().join(".d2l-mcp-cache"), Into::into))
 }
 
+/// Where d2l-mcp-sync writes its Markdown copy of each course.
+pub fn sync_dir() -> PathBuf {
+  var("D2L_SYNC_DIR").map_or_else(|| home().join("d2l-courses"), Into::into)
+}
+
 pub fn cache_max_bytes() -> u64 {
   megabytes("D2L_CACHE_MAX_MB", 200.0)
 }

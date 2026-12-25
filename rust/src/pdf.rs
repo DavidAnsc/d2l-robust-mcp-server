@@ -28,6 +28,8 @@ fn library() -> PathBuf {
     || {
       let name: &str = if cfg!(target_os = "macos") {
         "libpdfium.dylib"
+      } else if cfg!(windows) {
+        "pdfium.dll"
       } else {
         "libpdfium.so"
       };

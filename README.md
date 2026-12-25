@@ -34,7 +34,7 @@ It also fixes several bugs (see [What changed from upstream](#what-changed-from-
 ## How it works
 
 Brightspace's web pages call its REST API with a short-lived bearer token. This server opens
-Brightspace in a saved, logged-in browser profile (Chrome driven by Selenium WebDriver), captures that token
+Brightspace in a saved, logged-in browser profile (Chrome driven over WebDriver), captures that token
 and calls the same API. It only ever sends `GET` requests: it never submits, posts or changes
 anything.
 
@@ -46,21 +46,31 @@ MCP client ──► d2l-mcp ──► Brightspace REST API (GET only)
 
 ## Install
 
-Requires Node.js 20 or newer.
+You need Google Chrome (or Chromium) and a current [Rust](https://rustup.rs) toolchain.
 
 ```bash
 git clone https://github.com/DavidAnsc/d2l-robust-mcp-server.git
-cd d2l-robust-mcp-server
-npm ci          # installs and builds
-npm link        # puts d2l-mcp and d2l-mcp-auth on your PATH
+cd d2l-robust-mcp-server/rust
+cargo install --locked --path .   # puts d2l-mcp, d2l-mcp-auth and d2l-mcp-sync in ~/.cargo/bin
 ```
 
-The server drives Google Chrome (or Chromium) with Selenium WebDriver. On a Mac with Chrome in
-`/Applications` it uses that Chrome. The first time it starts a browser, Selenium Manager (part
-of `selenium-webdriver`) downloads the chromedriver that matches your Chrome into
-`~/.cache/selenium`, and downloads Chrome for Testing too if no Chrome is installed, so the
-first sign-in needs internet access and takes a little longer. To use another browser or
-driver, set `D2L_BROWSER_PATH` or `D2L_CHROMEDRIVER_PATH` (see [Configuration](#configuration)).
+Reading PDFs also needs the PDFium library beside the programs (`PDFIUM_LIB` names another
+place). On an Apple silicon Mac:
+
+```bash
+curl -L https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8230/pdfium-mac-arm64.tgz | tar -xz -C ~/.cargo/bin --strip-components=1 lib/libpdfium.dylib
+```
+
+Elsewhere, take the archive for your system from the
+[same release](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F8230):
+`lib/libpdfium.so` on Linux, `bin/pdfium.dll` on Windows.
+
+Each published [release](https://github.com/DavidAnsc/d2l-robust-mcp-server/releases) also gets
+an archive per system with the three programs and PDFium, which needs no Rust.
+
+The first time it starts a browser, the server downloads the chromedriver that matches your
+Chrome, so the first sign-in needs internet access and takes a little longer. To use another
+browser or driver, set `D2L_BROWSER_PATH` or `D2L_CHROMEDRIVER_PATH` (see [Configuration](#configuration)).
 
 ## Quick start (Claude Desktop)
 
@@ -419,8 +429,8 @@ closes. So the login also keeps a copy of its cookies in `~/.d2l-session/d2l-mcp
 | `D2L_HTTP_ALLOW_SESSION_PUSH` | `true` | Accept `d2l-mcp-auth --push` at `POST /session` |
 | `D2L_NOTIFY_URL` | none | POST a message here when the login expires (e.g. `https://ntfy.sh/<topic>`) |
 | `D2L_MAX_FILE_MB` | `50` | Largest file `read_file` will fetch |
-| `D2L_BROWSER_PATH` | Google Chrome in `/Applications` on macOS if installed, else whatever Selenium Manager finds | Another Chrome or Chromium to use, e.g. `/usr/bin/chromium` |
-| `D2L_CHROMEDRIVER_PATH` | `/usr/bin/chromedriver` on Linux on ARM (Raspberry Pi) if installed, else fetched by Selenium Manager | The chromedriver to drive the browser with; it must match the browser's version |
+| `D2L_BROWSER_PATH` | Google Chrome in `/Applications` on macOS if installed, else the Chrome installed in the usual place | Another Chrome or Chromium to use, e.g. `/usr/bin/chromium` |
+| `D2L_CHROMEDRIVER_PATH` | `/usr/bin/chromedriver` on Linux on ARM (Raspberry Pi) if installed, else the matching one is downloaded | The chromedriver to drive the browser with; it must match the browser's version |
 | `D2L_BROWSER_ARGS` | none | Extra Chrome flags, space-separated; quote a value with spaces, e.g. `--proxy-server=http://proxy:3128` |
 | `D2L_PUSH_URL` | none | Default server for `d2l-mcp-auth --push` |
 | `D2L_ACTIVE_COURSES` | none | Comma-separated `orgUnitId`s that count as active, overriding the date rules |
@@ -440,41 +450,24 @@ or its subdomains.
 ## Development
 
 ```bash
-npm run typecheck
-npm test                    # unit tests, no network or browser needed
-npm run build
-D2L_COURSE_ID=12345 npm run test:integration   # against your real account; log in first
+cd rust
+cargo test       # no network or browser needed; set PDFIUM_LIB to include the PDF test
+cargo clippy --all-targets
+cargo build --release
 ```
 
 ```
-src/
-  index.ts         entry point: stdio or --http
-  auth-cli.ts      d2l-mcp-auth
-  sync-cli.ts      d2l-mcp-sync: Markdown copy of each course
-  config.ts        every environment setting
-  browser.ts       the browser (Chrome via Selenium WebDriver): pages, cookies, network log
-  auth.ts          saved browser session → API token
-  session.ts       session state, SessionExpiredError, export-file format
-  client.ts        read-only Brightspace API client (JSON and files)
-  extract.ts       file bytes → text (PDF via pdfjs legacy build, PPTX, DOCX, XLSX, HTML, zip, text) or image;
-                   pictures of pages
-  convert.ts       optional LibreOffice, pdftoppm and tesseract helpers
-  cache.ts         disk cache of extracted text
-  content-tree.ts  the course outline: finding, walking and classifying modules and topics
-  server.ts        builds the MCP server from the tool modules
-  prompts.ts       MCP prompts and d2l:// resources
-  http.ts          streamable HTTP transport, token check, /health
-  oauth.ts         single-user OAuth 2.1 server for HTTP mode
-  tools/           one module per area; each tool is { description, schema, handler }
-                   (refs.ts: the shared "read" ref; study.ts: list_unit_items, find_related, and
-                   the whole-document builders used by sync and resources; across.ts: active
-                   courses, what's new, search; coursework.ts: quizzes, discussions, grades,
-                   overview, checklists)
-  utils/marshal.ts trims API responses into compact, model-friendly JSON
+rust/
+  src/lib.rs           the three programs' shared start; stdio
+  src/main.rs, bin/    the programs themselves, a few lines each
+  src/auth_cli.rs      d2l-mcp-auth
+  src/sync_cli.rs      d2l-mcp-sync: Markdown copy of each course
+  src/catalog.json     every tool's name, description and schema, and the prompts
+  src/tools/           what the tools do, one module per area
+  tests/programs.rs    runs the built programs
 ```
 
-To add a tool, add a `{ description, schema, handler }` entry to a module in `src/tools/`,
-add the client call it needs, and spread the module into `readOnlyTools` in `src/server.ts`.
+[CLAUDE.md](CLAUDE.md) has the full source map and how to add a tool.
 
 ## What changed from upstream
 
@@ -499,7 +492,7 @@ add the client call it needs, and spread the module into `readOnlyTools` in `src
   - session export, import and status commands
   - `D2L_SESSION_PATH`, `D2L_TIMEZONE` and `D2L_DOWNLOAD_DIR`
   - systemd units and the Raspberry Pi guide
-  - CI on Node 20 and 22
+  - CI on Linux, macOS and Windows
 - **Fixed:**
   - `get_course_modules` and `get_course_module` read an API shape that has no `ModuleId`, so
     their ids came out empty. They now come from the course outline.
@@ -513,11 +506,10 @@ add the client call it needs, and spread the module into `readOnlyTools` in `src
   - The file-download login path could hand back a browser that was not logged in.
   - `D2L_COURSE_ID` was read once at startup, and a malformed value was silently accepted.
 - **Changed:**
-  - The browser is driven with Selenium WebDriver instead of Playwright. Nothing is
-    downloaded at install; Selenium Manager fetches the matching chromedriver on first use.
-  - The API client is GET-only.
-  - Configuration lives in one module, tool registration is table-driven, and
-    `dist/` is no longer committed (it is built on install).
+  - Rewritten in Rust: about 9 MB of memory when idle instead of about 90.
+  - The browser is driven over WebDriver instead of Playwright. The matching chromedriver is
+    fetched on first use.
+  - Configuration lives in one module, and the tools are listed in one catalog.
 
 ## License
 

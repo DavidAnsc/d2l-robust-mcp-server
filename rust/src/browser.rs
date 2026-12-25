@@ -162,8 +162,9 @@ fn capabilities(profile: &Path, headless: bool, size: &str) -> WebDriverResult<C
     args.push("--headless=new".into());
   }
   // Chrome's sandbox can't start as root (containers, some Pi setups).
-  // SAFETY: geteuid only reads this process's user id.
-  if cfg!(target_os = "linux") && unsafe { libc::getuid() } == 0 {
+  // SAFETY: getuid only reads this process's user id.
+  #[cfg(target_os = "linux")]
+  if unsafe { libc::getuid() } == 0 {
     args.push("--no-sandbox".into());
   }
   for arg in args {
@@ -638,6 +639,11 @@ fn launch_failure(message: &str, has_driver: bool) -> Error {
   if has(&["user data directory is already in use", "singletonlock"]) {
     return Error::new(
       "The saved browser profile is open in another Chrome (another copy of the server, or d2l-mcp-auth). Close it and try again.",
+    );
+  }
+  if has(&["could not detect installed"]) {
+    return Error::new(
+      "Google Chrome was not found. Install it, or set D2L_BROWSER_PATH to another Chrome or Chromium.",
     );
   }
   if has(&["only supports chrome version", "version of chromedriver"]) {

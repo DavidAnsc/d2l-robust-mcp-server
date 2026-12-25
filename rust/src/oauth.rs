@@ -9,7 +9,7 @@
 //!     /token, and refreshes it there later.
 //!
 //! Only S256 PKCE and public clients are supported. Tokens are stored hashed, in a file readable
-//! only by this user, so they survive restarts. The TypeScript server uses the same file.
+//! only by this user, so they survive restarts.
 use std::{
   collections::HashMap,
   path::PathBuf,
@@ -547,5 +547,18 @@ impl OAuthServer {
         json!({ "error": "unsupported_grant_type" }),
       )),
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn sends_people_back_over_https_or_to_this_machine_only() {
+    assert!(allowed_redirect("https://claude.ai/api/mcp/auth_callback"));
+    assert!(allowed_redirect("http://localhost:6274/cb"));
+    assert!(!allowed_redirect("http://evil.example/cb"));
+    assert!(!allowed_redirect("javascript:alert(1)"));
   }
 }

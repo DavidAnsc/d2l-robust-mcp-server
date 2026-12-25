@@ -126,6 +126,12 @@ fn notify_expired() {
   });
 }
 
+#[cfg(windows)]
+fn hostname() -> String {
+  config::var("COMPUTERNAME").unwrap_or_else(|| "this machine".into())
+}
+
+#[cfg(unix)]
 fn hostname() -> String {
   let mut buffer: [u8; 256] = [0; 256];
   // SAFETY: gethostname writes at most the length given into a buffer of that length.

@@ -26,7 +26,7 @@ use crate::{
   auth, bail,
   browser::{Browser, Fetched as Got, wait},
   client::Fetched,
-  config,
+  config::{self, Credentials},
   drive_url::{
     DriveRef, Purpose, export_url, parse_drive_url, parse_folder_view, parse_search_response,
     view_url,
@@ -45,6 +45,7 @@ const AUTO_SIGN_IN_MS: u64 = 90_000;
 const MANUAL_SIGN_IN_MS: u64 = 180_000;
 const SEARCH_WAIT_MS: u64 = 15_000;
 const VIA: &str = "withGoogle";
+const MY_DRIVE: &str = "https://drive.google.com/drive/my-drive";
 
 async fn open_profile(headless: bool) -> Result<Browser> {
   auth::launch(headless, true, "1280,800", VIA).await
@@ -57,7 +58,8 @@ pub fn on_sign_in_page(url: &str) -> bool {
 /// Sign the profile into Google. With the school login configured this needs no person and no
 /// window. Without it, a window opens for a person if there is a screen. Returns the browser to
 /// carry on with (a new, visible one in that last case); the one given is closed otherwise.
-async fn sign_in(browser: Browser) -> Result<Browser> {
+/// `visible`: the browser given already has a window.
+async fn sign_in(browser: Browser, visible: bool) -> Result<Browser> {
   let credentials = match config::login_credentials() {
     Ok(credentials) => credentials,
     Err(error) => {
@@ -70,11 +72,13 @@ async fn sign_in(browser: Browser) -> Result<Browser> {
     auth::close(browser, VIA).await;
     return sign_in_by_hand(email.as_deref()).await;
   };
-  let signed_in = || eprintln!("Signed in to Google Drive.");
+  if visible {
+    return finish_in_window(browser, &credentials, email).await;
+  }
   let refused: Error = match try_google_login(&browser, &credentials, email, AUTO_SIGN_IN_MS).await
   {
     Ok(()) => {
-      signed_in();
+      eprintln!("Signed in to Google Drive.");
       return Ok(browser);
     }
     Err(error) => error,
@@ -90,8 +94,16 @@ async fn sign_in(browser: Browser) -> Result<Browser> {
     return Err(refused);
   }
   eprintln!("Google refused the background browser; signing in again in a window...");
-  let window: Browser = open_profile(false).await?;
-  if let Err(error) = try_google_login(&window, &credentials, email, AUTO_SIGN_IN_MS).await {
+  finish_in_window(open_profile(false).await?, &credentials, email).await
+}
+
+/// The automatic sign-in in a visible window, where a person can finish it if it gets stuck.
+async fn finish_in_window(
+  window: Browser,
+  credentials: &Credentials,
+  email: &str,
+) -> Result<Browser> {
+  if let Err(error) = try_google_login(&window, credentials, email, AUTO_SIGN_IN_MS).await {
     // There is a window and maybe a person: rather than closing it, let them finish.
     eprintln!(
       "Automatic Google sign-in got stuck: {error}\nFinish signing in in the browser window; waiting up to {} minutes...",
@@ -106,7 +118,7 @@ async fn sign_in(browser: Browser) -> Result<Browser> {
       return Err(error);
     }
   } else {
-    signed_in();
+    eprintln!("Signed in to Google Drive.");
   }
   Ok(window)
 }
@@ -144,7 +156,7 @@ pub async fn with_google<T>(step: impl AsyncFn(&Browser) -> Result<Option<T>>) -
   let mut browser: Browser = open_profile(true).await?;
   let mut result: Result<Option<T>> = step(&browser).await;
   if matches!(result, Ok(None)) {
-    browser = sign_in(browser).await?;
+    browser = sign_in(browser, false).await?;
     result = step(&browser).await;
   }
   let result: Result<T> = match result {
@@ -477,6 +489,32 @@ pub async fn search_drive(query: &str, limit: usize) -> Result<Vec<Obj>> {
   .await
 }
 
+/// Check (and, if needed, make) the Google sign-in.
+pub async fn ensure_signed_in() -> Result<()> {
+  with_google(async |browser: &Browser| Ok(get(browser, MY_DRIVE).await?.map(drop))).await
+}
+
+/// The same in a window from the start, for `d2l-mcp-auth --google`.
+pub async fn sign_in_with_window() -> Result<()> {
+  let _turn = auth::profile_turn().await;
+  let mut browser: Browser = open_profile(false).await?;
+  let mut page: Result<Option<Got>> = get(&browser, MY_DRIVE).await;
+  if matches!(page, Ok(None)) {
+    browser = sign_in(browser, true).await?;
+    page = get(&browser, MY_DRIVE).await;
+  }
+  let result: Result<()> = match page {
+    Ok(Some(_)) => {
+      mark_google_signed_in();
+      saved_cookies::save(&browser).await
+    }
+    Ok(None) => Err(google_sign_in_needed("Google sign-in did not finish.")),
+    Err(error) => Err(error),
+  };
+  auth::close(browser, VIA).await;
+  result
+}
+
 /// Sign in to Google now, but wait at most `wait_ms` (MCP clients give up on long tool calls).
 /// True when signed in; false when it is still running in the background, and asking again
 /// joins it.
@@ -489,11 +527,7 @@ pub async fn google_sign_in(wait_ms: u64) -> Result<bool> {
   let attempt: Attempt = in_flight()
     .get_or_insert_with(|| {
       let task = tokio::task::spawn_local(async {
-        let result: Result<()> = with_google(async |browser: &Browser| {
-          let page: &str = "https://drive.google.com/drive/my-drive";
-          Ok(get(browser, page).await?.map(drop))
-        })
-        .await;
+        let result: Result<()> = ensure_signed_in().await;
         *in_flight() = None;
         result
       });

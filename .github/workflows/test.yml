@@ -7,22 +7,27 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, pdfium: linux-x64, library: lib/libpdfium.so }
+          - { os: macos-latest, pdfium: mac-arm64, library: lib/libpdfium.dylib }
+          - { os: windows-latest, pdfium: win-x64, library: bin/pdfium.dll }
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
-    strategy:
-      matrix:
-        node-version: ['20', '22']
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node-version }}
-          cache: npm
-
-      # Unit tests don't launch a browser.
-      - run: npm ci --ignore-scripts
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+      - run: rustup update stable && rustup default stable
+      - run: |
+          mkdir pdfium
+          curl -fsSL "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8230/pdfium-${{ matrix.pdfium }}.tgz" | tar -xz -C pdfium
+      # The tests don't launch a browser.
+      - run: cargo test --locked
+        env:
+          PDFIUM_LIB: ${{ github.workspace }}/rust/pdfium/${{ matrix.library }}
